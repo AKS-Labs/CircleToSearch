@@ -1086,6 +1086,24 @@ private fun SearchSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Spacer(modifier = Modifier.height(16.dp))
+                // Prompt sent with the circled image to AI-chat engines. Read once
+                // per circle when the payload is built — edits apply from the next
+                // circle onward, not to tabs already open.
+                var aiPrompt by remember {
+                    mutableStateOf(state.uiPreferences.getAiPrompt())
+                }
+                OutlinedTextField(
+                    value = aiPrompt,
+                    onValueChange = { value ->
+                        aiPrompt = value
+                        state.uiPreferences.setAiPrompt(value)
+                    },
+                    label = { Text(stringResource(R.string.ai_prompt_title)) },
+                    supportingText = { Text(stringResource(R.string.ai_prompt_subtitle)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         Spacer(modifier = Modifier.height(24.dp))

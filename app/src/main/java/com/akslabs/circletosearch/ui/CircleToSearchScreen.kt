@@ -237,7 +237,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import androidx.webkit.WebViewFeature
 import androidx.webkit.UserAgentMetadata
-import com.akslabs.circletosearch.data.isDirectUpload
+import com.akslabs.circletosearch.utils.AiChatUploader
+import com.akslabs.circletosearch.utils.EncodedImage
 import kotlin.math.max
 import kotlin.math.min
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -1056,7 +1057,15 @@ fun CircleToSearchScreen(
     
     // Cache for preloaded URLs to avoid re-uploading/re-generating
     val preloadedUrls = remember { mutableMapOf<SearchEngine, String>() }
-    
+
+    // AI-chat engines (aiChatUrl != null, Phase 1: Duck.ai) don't take a hosted
+    // URL — they take the encoded image + prompt directly. Payloads persist per
+    // engine until the console reports "sent", because page loads are not
+    // one-shot: redirects, reloads and login flows each get a fresh injection
+    // attempt. Cleared with the rest of the per-circle state on a new circle.
+    val aiAutopostPending =
+        remember { mutableMapOf<SearchEngine, Pair<EncodedImage, String>>() }
+
     // WebView Cache
     val webViews = remember { mutableMapOf<SearchEngine, WebView>() }
 
@@ -1092,6 +1101,29 @@ fun CircleToSearchScreen(
         val re = refreshingEngine
         if (view != null && re != null && view === webViews[re]) refreshingEngine = null
     }
+
+    // Marks whether a tab has something to load: a hosted URL, or an AI-chat
+    // payload (encoded image + prompt) waiting to be sent.
+    fun tabHasContent(engine: SearchEngine): Boolean =
+        preloadedUrls.containsKey(engine) ||
+            (engine.aiChatUrl != null && aiAutopostPending.containsKey(engine))
+
+    val AI_AUTOPOST_TAG = "ai-autopost"
+
+    // AI tab injection, called from EVERY WebViewClient that can be attached to a
+    // tab (the factory client and both dark-mode swap clients) — each
+    // onPageFinished gets an attempt; the script's window.__stAutopost flag keeps
+    // it to one run per document, and the payload is consumed only on "sent".
+    fun maybeInjectAiAutopost(view: WebView?, url: String?) {
+        if (view == null || view.tag != AI_AUTOPOST_TAG) return
+        val engine = webViews.entries.firstOrNull { it.value === view }?.key ?: return
+        val payload = aiAutopostPending[engine] ?: return
+        Log.d("AiChat", "Injecting autopost for ${engine.name}")
+        view.evaluateJavascript(
+            AiChatUploader.autopostScript(engine, payload.first, payload.second),
+            null,
+        )
+    }
     
     // Update User Agent dynamically when desktop mode changes for a specific engine
     // This is now handled in the AndroidView update block or individual engine effects
@@ -1115,15 +1147,18 @@ fun CircleToSearchScreen(
     
     // Update WebViews when dark mode changes
     LaunchedEffect(isDarkMode) {
-        webViews.values.forEach { wv ->
+        webViews.forEach { (engine, wv) ->
             try {
-                // Update WebViewClient for dark mode
-                if (isDarkMode) {
+                // Update WebViewClient for dark mode. AI-chat tabs (aiChatUrl !=
+                // null) never get the invert CSS — they have their own dark theme
+                // and inverting turns it light.
+                if (isDarkMode && engine.aiChatUrl == null) {
                     wv.webViewClient = object : android.webkit.WebViewClient() {
                         override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeInjectAiAutopost(view, url)
                             val darkModeCSS = """
                                 (function() {
                                     var style = document.createElement('style');
@@ -1143,6 +1178,7 @@ fun CircleToSearchScreen(
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeInjectAiAutopost(view, url)
                         }
                     }
                 }
@@ -1572,28 +1608,49 @@ fun CircleToSearchScreen(
                 // fully expanded — the user can swipe up for more.
                 scope.launch { scaffoldState.bottomSheetState.partialExpand() }
 
-                // Upload to host if needed (Multi-Search Mode)
-                if (hostedImageUrl == null) {
+                // AI-chat engines (aiChatUrl != null) receive the encoded image
+                // directly — built BEFORE the host attempt so they never depend on
+                // it. The prompt is read once per circle: an edit applies from the
+                // next circle onward, not to tabs already open.
+                val encodedImage = withContext(Dispatchers.IO) { ImageSearchUploader.encode(bmp) }
+                searchEngines.forEach { engine ->
+                    if (engine.aiChatUrl != null && !aiAutopostPending.containsKey(engine)) {
+                        aiAutopostPending[engine] = encodedImage to uiPreferences.getAiPrompt()
+                    }
+                }
+
+                // Upload to host (host-based engines only). A host failure must not
+                // abort the AI tabs — the sheet lands on the first AI engine and
+                // the host-based engines simply get no tabs this circle.
+                if (hostedImageUrl == null && searchEngines.any { it.aiChatUrl == null }) {
                     val url = ImageSearchUploader.uploadToImageHost(bmp)
                     if (url != null) {
                         hostedImageUrl = url
                     } else {
-                        isLoading = false
-                        return
+                        hostedImageUrl = null
+                        searchEngines.firstOrNull { it.aiChatUrl != null }?.let { firstAi ->
+                            selectedEngine = firstAi
+                        }
+                        Log.e(
+                            "CircleToSearch",
+                            "Image host upload failed; only AI engine tabs are available this circle",
+                        )
                     }
                 }
 
-                // Generate URLs for ALL engines (lightweight string op)
-                searchEngines.forEach { engine ->
-                    if (!preloadedUrls.containsKey(engine)) {
-                        val url = when (engine) {
-                            SearchEngine.Google -> ImageSearchUploader.getGoogleLensUrl(hostedImageUrl!!)
-                            SearchEngine.Bing -> ImageSearchUploader.getBingUrl(hostedImageUrl!!)
-                            SearchEngine.Yandex -> ImageSearchUploader.getYandexUrl(hostedImageUrl!!)
-                            SearchEngine.TinEye -> ImageSearchUploader.getTinEyeUrl(hostedImageUrl!!)
-                            else -> null
+                // Generate URLs for ALL host engines (lightweight string op)
+                if (hostedImageUrl != null) {
+                    searchEngines.forEach { engine ->
+                        if (engine.aiChatUrl == null && !preloadedUrls.containsKey(engine)) {
+                            val url = when (engine) {
+                                SearchEngine.Google -> ImageSearchUploader.getGoogleLensUrl(hostedImageUrl!!)
+                                SearchEngine.Bing -> ImageSearchUploader.getBingUrl(hostedImageUrl!!)
+                                SearchEngine.Yandex -> ImageSearchUploader.getYandexUrl(hostedImageUrl!!)
+                                SearchEngine.TinEye -> ImageSearchUploader.getTinEyeUrl(hostedImageUrl!!)
+                                else -> null
+                            }
+                            if (url != null) preloadedUrls[engine] = url
                         }
-                        if (url != null) preloadedUrls[engine] = url
                     }
                 }
 
@@ -1916,6 +1973,7 @@ fun CircleToSearchScreen(
                     super.onPageFinished(view, url)
                     samplePageBackgroundColor(view)
                     clearRefreshIfDone(view)
+                    maybeInjectAiAutopost(view, url)
                     // Lens loads its result tabs via async RPCs after page finish.
                     // Snapshot the network + DOM state so silent failures are visible.
                     if (url != null && url.contains("google.") && view != null) {
@@ -1984,8 +2042,9 @@ fun CircleToSearchScreen(
                             }
                         }, 4000)
                     }
-                    // Inject dark mode CSS if enabled
-                    if (isDarkMode) {
+                    // Inject dark mode CSS if enabled. AI-chat tabs are skipped:
+                    // they theme themselves and the invert hack turns them light.
+                    if (isDarkMode && engine.aiChatUrl == null) {
                         val darkModeCSS = """
                             (function() {
                                 var style = document.createElement('style');
@@ -2004,6 +2063,19 @@ fun CircleToSearchScreen(
             webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
                     val msg = consoleMessage?.message() ?: return super.onConsoleMessage(consoleMessage)
+                    // AI-chat autopost feedback: every AIPOST line is forwarded to
+                    // logcat (tag AiChat); "sent" consumes the pending payload so a
+                    // later refresh/navigation can never re-send the chat.
+                    if (msg.contains("AIPOST[")) {
+                        Log.d("AiChat", msg)
+                        // Engine names may contain non-word chars ("Duck.ai") —
+                        // capture everything up to the closing bracket.
+                        Regex("""AIPOST\[([^\]]+)\] sent""").find(msg)?.let { match ->
+                            aiAutopostPending.keys
+                                .firstOrNull { it.name == match.groupValues[1] }
+                                ?.let { aiAutopostPending.remove(it) }
+                        }
+                    }
                     val isNet = msg.contains("NET ") || msg.contains("NETBODY")
                     val isGoogleSrc = consoleMessage.sourceId()?.contains("google") == true
                     when {
@@ -2168,6 +2240,7 @@ fun CircleToSearchScreen(
                     refreshingEngine = null
                     searchUrl = null
                     preloadedUrls.clear()
+                    aiAutopostPending.clear()
                     initializedEngines.clear() // Reset smart loading
                     autoLoadEngines = emptySet()
                     // Never carry the previous page's sampled tint into a new
@@ -2245,7 +2318,7 @@ fun CircleToSearchScreen(
                     val selectedInitialized = initializedEngines.contains(selectedEngine)
                     val selectedPendingAuto = selectedEngine in autoLoadEngines
                     val selectedPreloadOn = preloadEnabled[selectedEngine] ?: true
-                    if (isLoading || ((selectedInitialized || selectedPendingAuto) && preloadedUrls.containsKey(selectedEngine) && !webViews.containsKey(selectedEngine))) {
+                    if (isLoading || ((selectedInitialized || selectedPendingAuto) && tabHasContent(selectedEngine) && !webViews.containsKey(selectedEngine))) {
                          // We delay showing the loader slightly to avoid flicker if WebView attaches instantly
                         var showLoader by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
@@ -2258,7 +2331,7 @@ fun CircleToSearchScreen(
                                 ContainedLoadingIndicatorSample()
                              }
                         }
-                    } else if (!selectedInitialized && !selectedPendingAuto && preloadedUrls.containsKey(selectedEngine)) {
+                    } else if (!selectedInitialized && !selectedPendingAuto && tabHasContent(selectedEngine)) {
                         // Preloading off for this engine: nothing loads until the user acts.
                         // The sheet column is 800dp tall but peek height shows only its
                         // upper half — a centered placeholder falls below the fold. Lift
@@ -2348,10 +2421,16 @@ fun CircleToSearchScreen(
                     searchEngines.forEach { engine ->
                          // Logic: Render if it's in the initialized set (Smart Loading)
                          // This ensures we don't load everything at once, but once loaded, we keep it.
-                         if (initializedEngines.contains(engine) && preloadedUrls.containsKey(engine)) {
-                             val url = preloadedUrls[engine]!!
+                         // AI-chat engines (aiChatUrl != null) render from their pending
+                         // payload instead of a hosted URL. An existing AI tab must keep
+                         // rendering even after the payload is consumed on "sent" —
+                         // otherwise the chat would vanish mid-conversation.
+                         if (initializedEngines.contains(engine) &&
+                             (tabHasContent(engine) || webViews.containsKey(engine))
+                         ) {
+                             val url = preloadedUrls[engine]
                              val isSelected = (engine == selectedEngine)
-                             
+
                              androidx.compose.runtime.key(engine) {
                                 AndroidView(
                                     factory = { ctx ->
@@ -2366,14 +2445,25 @@ fun CircleToSearchScreen(
                                              if (isDesktop(engine)) {
                                                  webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                                              }
-                                            
+
                                             webViews[engine] = webView
-                                            webView.loadUrl(url)
+                                            if (url != null) {
+                                                webView.loadUrl(url)
+                                            } else {
+                                                // AI-chat engine: load the real chat page and
+                                                // mark the tab so every onPageFinished injects
+                                                // the autopost script (payload already stored
+                                                // for this circle).
+                                                webView.tag = AI_AUTOPOST_TAG
+                                                webView.loadUrl(engine.aiChatUrl!!)
+                                            }
                                             webView
                                         }
                                     },
                                     update = { webView ->
-                                        if (webView.url != url && url != webView.originalUrl) {
+                                        // AI tabs navigate inside the chat page — never
+                                        // re-point them at a hosted URL (there is none).
+                                        if (url != null && webView.url != url && url != webView.originalUrl) {
                                             webView.loadUrl(url)
                                         }
                                     },

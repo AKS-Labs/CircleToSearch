@@ -20,6 +20,7 @@
 package com.akslabs.circletosearch.utils
 
 import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,10 +31,26 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
 
+/** A bitmap encoded for direct-to-engine delivery: longest side ≤1600px,
+ *  JPEG q90, NO_WRAP base64 — the payload the injected AI scripts embed. */
+data class EncodedImage(val base64: String)
+
 object ImageSearchUploader {
     private const val TAG = "ImageSearchUploader"
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     private const val TIMEOUT = 30000
+
+    /**
+     * Encodes a bitmap for AI-chat engines (Duck.ai): scales the longest side to
+     * ≤1600px, JPEG q90, NO_WRAP base64. Runs synchronously — callers are already
+     * on a background dispatcher or accept the small encode cost.
+     */
+    fun encode(bitmap: Bitmap): EncodedImage {
+        val resized = ImageUtils.resizeBitmap(bitmap, 1600)
+        val outputStream = ByteArrayOutputStream()
+        resized.compress(Bitmap.CompressFormat.JPEG, 90, outputStream)
+        return EncodedImage(Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP))
+    }
 
     /**
      * Uploads the bitmap to imgdb.io (1-hour TTL) with Litterbox (1h) as

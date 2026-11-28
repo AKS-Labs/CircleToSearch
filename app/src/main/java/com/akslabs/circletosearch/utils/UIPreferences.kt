@@ -40,6 +40,8 @@ class UIPreferences(context: Context) {
         private const val KEY_SEARCH_METHOD = "search_method"
         private const val KEY_ASK_EVERY_TIME = "ask_every_time"
         private const val KEY_VISUAL_SEARCH_OFF = "visual_search_off"
+        private const val KEY_AI_PROMPT = "ai_prompt"
+        private const val DEFAULT_AI_PROMPT = "What is this?"
     }
 
     fun observeUseGoogleLensOnly(): Flow<Boolean> = callbackFlow {
@@ -194,5 +196,16 @@ class UIPreferences(context: Context) {
 
     fun setPreloadEnabled(engine: SearchEngine, enabled: Boolean) {
         prefs.edit().putBoolean("preload_${engine.name}", enabled).apply()
+    }
+
+    // Prompt sent with the circled image to AI-chat engines (Duck.ai). Read once
+    // per circle when the payload is built, so edits apply from the next circle.
+    fun getAiPrompt(): String {
+        val stored = prefs.getString(KEY_AI_PROMPT, null)?.trim()
+        return if (stored.isNullOrBlank()) DEFAULT_AI_PROMPT else stored
+    }
+
+    fun setAiPrompt(prompt: String) {
+        prefs.edit().putString(KEY_AI_PROMPT, prompt.trim()).apply()
     }
 }

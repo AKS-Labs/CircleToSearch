@@ -30,8 +30,14 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
     object Yandex : SearchEngine(R.string.engine_yandex, R.drawable.ic_engine_yandex)
     object TinEye : SearchEngine(R.string.engine_tineye, R.drawable.ic_engine_tineye)
 
+    /** AI chat engine: receives the circled image DIRECTLY (no image host). The tab
+     *  loads [aiChatUrl] and an injected script drives the site's own upload UI —
+     *  see AiChatUploader. Must stay LAST in [values]: saved order/enabled prefs
+     *  match engines by name and unknown names fall to the end of the tab order. */
+    object DuckAI : SearchEngine(R.string.engine_duckai, R.drawable.ic_engine_duckai)
+
     companion object {
-        fun values(): List<SearchEngine> = listOf(Google, Bing, Yandex, TinEye)
+        fun values(): List<SearchEngine> = listOf(Google, Bing, Yandex, TinEye, DuckAI)
     }
 
     fun getDisplayName(context: Context): String = context.getString(displayNameRes)
@@ -41,8 +47,15 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
         is Bing -> "Bing"
         is Yandex -> "Yandex"
         is TinEye -> "TinEye"
+        is DuckAI -> "Duck.ai"
     }
-}
 
-val SearchEngine.isDirectUpload: Boolean
-    get() = false
+    /** The chat page to load for AI engines, or null for the host-based image
+     *  search engines. This is the "kind" switch: a non-null engine consumes the
+     *  encoded image payload instead of a hosted URL. */
+    val aiChatUrl: String?
+        get() = when (this) {
+            is DuckAI -> "https://duck.ai/"
+            else -> null
+        }
+}
