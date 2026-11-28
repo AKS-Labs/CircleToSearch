@@ -94,7 +94,10 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            // arm64-v8a only: the native bindings are built for arm64 alone, so a
+            // v7a split would ship without libbindings.so and crash on 32-bit
+            // devices. Re-add v7a only together with v7a bindings builds.
+            include("arm64-v8a")
             isUniversalApk = false
         }
     }
