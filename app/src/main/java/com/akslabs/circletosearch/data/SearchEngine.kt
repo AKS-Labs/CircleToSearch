@@ -30,14 +30,21 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
     object Yandex : SearchEngine(R.string.engine_yandex, R.drawable.ic_engine_yandex)
     object TinEye : SearchEngine(R.string.engine_tineye, R.drawable.ic_engine_tineye)
 
-    /** AI chat engine: receives the circled image DIRECTLY (no image host). The tab
+    /** AI chat engines: receive the circled image DIRECTLY (no image host). The tab
      *  loads [aiChatUrl] and an injected script drives the site's own upload UI —
-     *  see AiChatUploader. Must stay LAST in [values]: saved order/enabled prefs
-     *  match engines by name and unknown names fall to the end of the tab order. */
+     *  see AiChatUploader. Tab order default: the AI engines lead, then the host
+     *  engines. Saved order/enabled prefs match engines by name, so a saved
+     *  arrangement always wins over this default. */
     object DuckAI : SearchEngine(R.string.engine_duckai, R.drawable.ic_engine_duckai)
 
+    /** Brave's Leo-powered web chat ("Ask Brave" at search.brave.com/ask). Leo has
+     *  no standalone web app (leo.brave.com doesn't resolve) — /ask is the web
+     *  surface, anonymous, with image upload. */
+    object BraveLeo : SearchEngine(R.string.engine_braveleo, R.drawable.ic_engine_brave)
+
     companion object {
-        fun values(): List<SearchEngine> = listOf(Google, Bing, Yandex, TinEye, DuckAI)
+        fun values(): List<SearchEngine> =
+            listOf(DuckAI, BraveLeo, Google, Bing, Yandex, TinEye)
     }
 
     fun getDisplayName(context: Context): String = context.getString(displayNameRes)
@@ -48,6 +55,7 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
         is Yandex -> "Yandex"
         is TinEye -> "TinEye"
         is DuckAI -> "Duck.ai"
+        is BraveLeo -> "Brave Leo"
     }
 
     /** The chat page to load for AI engines, or null for the host-based image
@@ -56,6 +64,7 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
     val aiChatUrl: String?
         get() = when (this) {
             is DuckAI -> "https://duck.ai/"
+            is BraveLeo -> "https://search.brave.com/ask"
             else -> null
         }
 }

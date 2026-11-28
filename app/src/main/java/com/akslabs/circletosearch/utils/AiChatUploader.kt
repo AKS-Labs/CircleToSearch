@@ -45,8 +45,24 @@ object AiChatUploader {
      * only when the console reports `sent`.
      */
     fun autopostScript(engine: SearchEngine, image: EncodedImage, prompt: String): String {
-        // Base64 needs no escaping; the prompt may contain quotes/newlines.
+        // Base64 needs no escaping; prompt and selectors may contain quotes —
+        // both go in JSON-quoted.
         val quotedPrompt = JSONObject.quote(prompt)
+        // Send-button selector per engine (guide §5: selectors drift — re-verify
+        // at 360×740 before rewriting):
+        //  - duck.ai: the only button[type=submit]; aria-label "Ask" on desktop,
+        //    "Send" at phone width.
+        //  - Brave Leo (search.brave.com/ask): button[aria-label="Ask"] with
+        //    type="button" — the page's only type=submit is a sidebar "Close",
+        //    so duck.ai's submit-based selector would miss it.
+        val sendSelector = when (engine) {
+            is SearchEngine.DuckAI ->
+                "button[type=submit][aria-label=\"Ask\"], button[type=submit][aria-label=\"Send\"], button[type=submit]"
+            is SearchEngine.BraveLeo ->
+                "button[aria-label=\"Ask\"]"
+            else -> return ""
+        }
+        val quotedSendSelector = JSONObject.quote(sendSelector)
         return """
             (function () {
               if (window.__stAutopost) return;
@@ -54,6 +70,7 @@ object AiChatUploader {
               var ENGINE = ${JSONObject.quote(engine.name)};
               var B64 = "${image.base64}";
               var PROMPT = $quotedPrompt;
+              var SEND_SEL = $quotedSendSelector;
               function log(m) { try { console.warn('AIPOST[' + ENGINE + '] ' + m); } catch (e) {} }
               function fail(m) { log(m); return m; }
               function q(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
@@ -89,20 +106,28 @@ object AiChatUploader {
               async function run() {
                 var input = await waitFor(function () { return q('input[type=file]'); }, 15000);
                 if (!input) return fail('no-file-input');
-                var sendSel = 'button[type=submit][aria-label="Ask"], button[type=submit][aria-label="Send"], button[type=submit]';
-                var sendWasEnabled = !!firstEnabled(sendSel);
-                attach(input);
+                // The page can still be hydrating when this script first runs: the
+                // change event may fire before the site's own listener is bound,
+                // and the attachment never registers. Re-attach until the send
+                // button enables (attachment registered) or the window ends — the
+                // site replaces the input's file per change, so re-dispatching the
+                // same single file cannot stack duplicates.
+                var send = null;
+                for (var attempt = 0; attempt < 6 && !send; attempt++) {
+                  if (attempt > 0) log('attach-retry ' + attempt);
+                  attach(input);
+                  send = await waitFor(function () { return firstEnabled(SEND_SEL); }, 4500);
+                }
                 // Attachment-confirmed == send button became enabled by the
                 // attachment alone (empty composer keeps it disabled). This is the
                 // signal that the image was registered; it also prevents ever
                 // sending a prompt without its image.
-                var send = await waitFor(function () { return firstEnabled(sendSel); }, 20000);
                 if (!send) return fail('attach-failed');
                 var composer = await waitFor(function () { return q('textarea'); }, 10000);
                 if (!composer) return fail('no-composer');
                 fillTextarea(composer, PROMPT);
                 await new Promise(function (r) { setTimeout(r, 400); });
-                send = firstEnabled(sendSel);
+                send = firstEnabled(SEND_SEL);
                 if (!send) return fail('send-failed');
                 send.click();
                 log('sent');

@@ -1040,8 +1040,12 @@ fun CircleToSearchScreen(
         runCatching { popup.show() }
     }
 
-    // Helper to check desktop mode
-    fun isDesktop(engine: SearchEngine) = desktopModeEngines.contains(engine)
+    // Helper to check desktop mode. Brave Leo always wants the desktop UA: the
+    // mobile-UA /ask serves a composer-less landing state (device-tested —
+    // autopost died at attach-failed on a "blank home page"), while the desktop
+    // layout is what the autopost selectors were verified against.
+    fun isDesktop(engine: SearchEngine) =
+        desktopModeEngines.contains(engine) || engine is SearchEngine.BraveLeo
     
     // Removed auto-save of isDesktopMode for now as it is complex with per-tab
     // We could save "If ALL are desktop" or just the active one? 
@@ -1110,6 +1114,30 @@ fun CircleToSearchScreen(
 
     val AI_AUTOPOST_TAG = "ai-autopost"
 
+    // AI-chat tabs rendered with the desktop UA ship no (or a desktop) viewport
+    // meta, so the WebView lays the page out at ~980px and zooms out — a tiny UI.
+    // Force device-width so the site's own responsive layout applies (verified
+    // on-device: innerWidth 980 → 411, composer back at phone size). Host engines
+    // are untouched.
+    fun maybeFixAiViewport(view: WebView?, url: String?) {
+        if (view == null) return
+        val engine = webViews.entries.firstOrNull { it.value === view }?.key ?: return
+        if (engine.aiChatUrl == null) return
+        view.evaluateJavascript(
+            """(function() {
+                var m = document.querySelector('meta[name=viewport]');
+                if (m && (m.content || '').indexOf('device-width') >= 0) return;
+                if (!m) {
+                    m = document.createElement('meta');
+                    m.name = 'viewport';
+                    document.head.appendChild(m);
+                }
+                m.content = 'width=device-width, initial-scale=1';
+            })()""",
+            null,
+        )
+    }
+
     // AI tab injection, called from EVERY WebViewClient that can be attached to a
     // tab (the factory client and both dark-mode swap clients) — each
     // onPageFinished gets an attempt; the script's window.__stAutopost flag keeps
@@ -1130,8 +1158,11 @@ fun CircleToSearchScreen(
     // BUT we need to force reload if the state changes.
     LaunchedEffect(desktopModeEngines) {
         webViews.forEach { (engine, wv) ->
-             val isDesktop = desktopModeEngines.contains(engine)
-             val newUserAgent = if (isDesktop) {
+             // isDesktop() includes Brave Leo's always-desktop requirement, so
+             // toggling desktop mode can't strip its UA (which would reload it
+             // into the composer-less mobile /ask).
+             val wantsDesktop = isDesktop(engine)
+             val newUserAgent = if (wantsDesktop) {
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             } else {
                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -1158,6 +1189,7 @@ fun CircleToSearchScreen(
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeFixAiViewport(view, url)
                             maybeInjectAiAutopost(view, url)
                             val darkModeCSS = """
                                 (function() {
@@ -1178,6 +1210,7 @@ fun CircleToSearchScreen(
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeFixAiViewport(view, url)
                             maybeInjectAiAutopost(view, url)
                         }
                     }
@@ -1973,6 +2006,7 @@ fun CircleToSearchScreen(
                     super.onPageFinished(view, url)
                     samplePageBackgroundColor(view)
                     clearRefreshIfDone(view)
+                    maybeFixAiViewport(view, url)
                     maybeInjectAiAutopost(view, url)
                     // Lens loads its result tabs via async RPCs after page finish.
                     // Snapshot the network + DOM state so silent failures are visible.
