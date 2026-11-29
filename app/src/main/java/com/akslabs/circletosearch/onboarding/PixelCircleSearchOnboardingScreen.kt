@@ -34,10 +34,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
@@ -459,29 +459,16 @@ private fun CircleSearchPrivacyStep(
         )
         PrivacyDivider()
         PrivacyRow(
-          icon = Icons.Default.CloudUpload,
+          icon = Icons.Default.Send,
           title = stringResource(R.string.privacy_q_upload),
           body = stringResource(R.string.privacy_a_upload),
-          links = mapOf(
-            "ImageDB" to "https://imgdb.io/privacy",
-            "Litterbox" to "https://catbox.moe/legal.php"
-          )
+          tone = PrivacyRowTone.Positive
         )
         PrivacyDivider()
         PrivacyRow(
           icon = Icons.Default.Info,
           title = stringResource(R.string.privacy_q_why_upload),
           body = stringResource(R.string.privacy_a_why_upload)
-        )
-        PrivacyDivider()
-        PrivacyRow(
-          icon = Icons.Default.Info,
-          title = stringResource(R.string.privacy_q_safe),
-          body = stringResource(R.string.privacy_a_safe),
-          links = mapOf(
-            "ImageDB" to "https://imgdb.io/privacy",
-            "Litterbox" to "https://catbox.moe/legal.php"
-          )
         )
         PrivacyDivider()
         PrivacyRow(

@@ -21,30 +21,36 @@ package com.akslabs.circletosearch.utils
 
 import android.graphics.Bitmap
 import android.util.Base64
-import android.util.Log
 import com.akslabs.circletosearch.data.SearchEngine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.UUID
 
 /** A bitmap encoded for direct-to-engine delivery: longest side ≤1600px,
- *  JPEG q90, NO_WRAP base64 — the payload the injected AI scripts embed. */
+ *  JPEG q90, NO_WRAP base64 — the payload every engine's tab consumes. */
 data class EncodedImage(val base64: String)
 
+/**
+ * Direct-delivery upload pages — the image host is GONE. Each engine's results
+ * tab loads a tiny generated page with THE ENGINE'S OWN ORIGIN as the base URL;
+ * the page submits the engine's own upload form / endpoint (real browser, real
+ * cookies, same origin) and navigates itself to the results.
+ *
+ * Golden rules (guide.md §0, non-negotiable):
+ *  1. A real WebView does everything — real form POSTs / same-origin fetches,
+ *     never synthetic HttpURLConnection calls.
+ *  2. Fail-open: any failure shows an inline error + Retry inside the tab; the
+ *     tab must never break outright (the user can always use the site manually).
+ *  3. The image is sent only to the engine of the tab it's in.
+ *
+ * Every spec below was verified live on the real site at phone width before
+ * being written (guide §5.1) — re-verify before ever rewriting one.
+ */
 object ImageSearchUploader {
-    private const val TAG = "ImageSearchUploader"
-    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-    private const val TIMEOUT = 30000
 
     /**
-     * Encodes a bitmap for AI-chat engines (Duck.ai): scales the longest side to
-     * ≤1600px, JPEG q90, NO_WRAP base64. Runs synchronously — callers are already
-     * on a background dispatcher or accept the small encode cost.
+     * Encodes a bitmap for direct delivery: scales the longest side to ≤1600px,
+     * JPEG q90, NO_WRAP base64. Runs synchronously — callers are already on a
+     * background dispatcher or accept the small encode cost.
      */
     fun encode(bitmap: Bitmap): EncodedImage {
         val resized = ImageUtils.resizeBitmap(bitmap, 1600)
@@ -54,267 +60,168 @@ object ImageSearchUploader {
     }
 
     /**
-     * Same-origin direct-upload page (guide §4, mechanism A) for engines whose
-     * site contract we've verified: loaded with the engine's origin as the base
-     * URL, the page POSTs the image exactly the way the engine's own site does
-     * and navigates itself to the results. Real browser, real cookies, same
-     * origin — bot walls that block scripted HTTP are not engaged.
+     * Per-engine upload specs:
      *
-     * Yandex spec verified live (2026-11): POST the raw image bytes to
-     * images-apphost/image-download?cbird=111… (content-type from the blob),
-     * JSON response {cbir_id, sizes.orig.path}, then navigate to
-     * /images/search?rpt=imageview&url=…&cbir_id=…&cbir_page=search-by-image.
-     * Images below Yandex's minimum size are rejected with "Incorrect avatar
-     * size" — the page fails open with the error and a Retry button.
+     *  - **Yandex** (verified live 2026-11-29, device-verified in-app): POST the
+     *    raw image bytes (Blob) to images-apphost/image-download?cbird=111… →
+     *    JSON {cbir_id, sizes.orig.path} → navigate
+     *    /images/search?rpt=imageview&url=…&cbir_id=…&cbir_page=search-by-image.
+     *    Images below Yandex's minimum size are rejected with "Incorrect avatar
+     *    size" — shown inline, fail-open.
+     *
+     *  - **Google Lens** (guide §4, fork-verified): multipart POST to
+     *    lens.google.com/v3/upload?hl=…&re=df&st=<ms>&ep=gsbubb with the
+     *    `encoded_image` file + `processed_image_dimensions` = "w,h" (read from
+     *    the decoded image). The endpoint redirects to the results.
+     *
+     *  - **Bing** (Bing phase guide §3.2, fork-verified on device): generated
+     *    HTML form POST to bing.com/images/search?view=detailv2&iss=sbiupload&
+     *    FORM=SBIIDP with ONLY cbir=sbi + imageBin=<base64> (multipart enctype
+     *    even with no file part). The WebView follows Bing's 302 into the
+     *    results — nothing to parse. (An SPA-internal /images/kblob JSON
+     *    endpoint also exists and answers desktop browsers, but did NOT work in
+     *    the app's WebView — the plain form POST is the verified route.)
+     *
+     *  - **TinEye** (guide §4, fork-verified): same-origin fetch POST to
+     *    api/v1/result_json/?sort=score&order=desc with FormData('image', File)
+     *    → JSON query_hash → navigate /search/<hash>?sort=score&order=desc.
      *
      * @return the base origin for [android.webkit.WebView.loadDataWithBaseURL]
      *         paired with the generated HTML document.
      */
-    fun uploadPage(engine: SearchEngine, image: EncodedImage): Pair<String, String> {
+    fun uploadPage(engine: SearchEngine, image: EncodedImage, language: String): Pair<String, String> {
+        // Never throw from here: uploadPage runs inside the AndroidView factory,
+        // where an exception crashes the whole composition. Unknown engines fail
+        // open with a visible error page instead.
+        val decodeBytes = """
+              var bin = atob(B64), bytes = new Uint8Array(bin.length);
+              for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+        """.trimIndent()
+        val origin: String
+        val runBody: String
         when (engine) {
             is SearchEngine.Yandex -> {
-                val html = """
-                    <!DOCTYPE html>
-                    <html><head><meta charset="utf-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <style>
-                      body { font-family: sans-serif; background: #fff; color: #333;
-                             display: flex; align-items: center; justify-content: center;
-                             height: 100vh; margin: 0; }
-                      .msg { text-align: center; }
-                      .err { color: #c00; margin-top: 12px; max-width: 80vw; word-break: break-word; }
-                      .retry { margin-top: 12px; padding: 8px 16px; font-size: 14px; display: none; }
-                    </style></head>
-                    <body><div class="msg">Uploading to Yandex…<div class="err" id="err"></div>
-                    <button class="retry" id="retry" onclick="run()">Retry</button></div>
-                    <script>
-                      var B64 = "${image.base64}";
-                      function run() {
-                        document.getElementById('err').textContent = '';
-                        document.getElementById('retry').style.display = 'none';
-                        try {
-                          var bin = atob(B64), bytes = new Uint8Array(bin.length);
-                          for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
-                          var blob = new Blob([bytes], { type: 'image/jpeg' });
-                          fetch('https://yandex.com/images-apphost/image-download?cbird=111&images_avatars_size=preview&images_avatars_namespace=images-cbir',
-                                { method: 'POST', body: blob })
-                            .then(function (r) {
-                              if (!r.ok) throw new Error('HTTP ' + r.status);
-                              return r.json();
-                            })
-                            .then(function (j) {
-                              var path = j && j.sizes && j.sizes.orig && j.sizes.orig.path;
-                              if (!path || !j.cbir_id) throw new Error('unexpected response');
-                              location.replace('https://yandex.com/images/search?rpt=imageview&url=' + encodeURIComponent(path) +
-                                '&cbir_id=' + encodeURIComponent(j.cbir_id) + '&cbir_page=search-by-image');
-                            })
-                            .catch(function (e) {
-                              document.getElementById('err').textContent = 'Upload failed: ' + e;
-                              document.getElementById('retry').style.display = 'inline-block';
-                            });
-                        } catch (e) {
-                          document.getElementById('err').textContent = 'Upload failed: ' + e;
-                          document.getElementById('retry').style.display = 'inline-block';
-                        }
-                      }
-                      run();
-                    </script></body></html>
+                origin = "https://yandex.com/"
+                runBody = """
+              $decodeBytes
+              var blob = new Blob([bytes], { type: 'image/jpeg' });
+              var r = await fetch('https://yandex.com/images-apphost/image-download?cbird=111&images_avatars_size=preview&images_avatars_namespace=images-cbir',
+                    { method: 'POST', body: blob });
+              if (!r.ok) { var t = await r.text(); throw new Error('HTTP ' + r.status + ' — ' + t.slice(0, 120)); }
+              var j = await r.json();
+              var path = j && j.sizes && j.sizes.orig && j.sizes.orig.path;
+              if (!path || !j.cbir_id) throw new Error('unexpected response');
+              location.replace('https://yandex.com/images/search?rpt=imageview&url=' + encodeURIComponent(path) +
+                '&cbir_id=' + encodeURIComponent(j.cbir_id) + '&cbir_page=search-by-image');
                 """.trimIndent()
-                return "https://yandex.com/" to html
             }
-            else -> throw IllegalArgumentException("No direct-upload spec for ${engine.name}")
+            is SearchEngine.Google -> {
+                origin = "https://lens.google.com/"
+                runBody = """
+              $decodeBytes
+              var blob = new Blob([bytes], { type: 'image/jpeg' });
+              // Lens wants the submitted image's pixel dimensions alongside the file.
+              var dims = await new Promise(function (res) {
+                var img = new Image();
+                img.onload = function () { res(img.naturalWidth + ',' + img.naturalHeight); };
+                img.onerror = function () { res('0,0'); };
+                img.src = URL.createObjectURL(blob);
+              });
+              var f = document.createElement('form');
+              f.method = 'POST';
+              f.enctype = 'multipart/form-data';
+              f.action = 'https://lens.google.com/v3/upload?hl=${language}&re=df&st=' + Date.now() + '&ep=gsbubb';
+              var fi = document.createElement('input');
+              fi.type = 'file'; fi.name = 'encoded_image'; fi.style.display = 'none';
+              f.appendChild(fi);
+              var di = document.createElement('input');
+              di.type = 'hidden'; di.name = 'processed_image_dimensions'; di.value = dims;
+              f.appendChild(di);
+              document.body.appendChild(f);
+              var dt = new DataTransfer();
+              dt.items.add(new File([bytes], 'image.jpg', { type: 'image/jpeg' }));
+              fi.files = dt.files;
+              f.submit();
+                """.trimIndent()
+            }
+            is SearchEngine.Bing -> {
+                origin = "https://www.bing.com/"
+                runBody = """
+              // Bing phase guide §3.2: exactly two fields, multipart enctype even
+              // with no file part, and the required query params on the action.
+              // The WebView follows Bing's 302 into the results — no parsing.
+              var f = document.createElement('form');
+              f.method = 'POST';
+              f.enctype = 'multipart/form-data';
+              f.action = 'https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP';
+              function addText(name, value) {
+                var i = document.createElement('input');
+                i.type = 'hidden'; i.name = name; i.value = value;
+                f.appendChild(i);
+              }
+              addText('cbir', 'sbi');
+              addText('imageBin', B64);
+              document.body.appendChild(f);
+              f.submit();
+                """.trimIndent()
+            }
+            is SearchEngine.TinEye -> {
+                origin = "https://tineye.com/"
+                runBody = """
+              $decodeBytes
+              var file = new File([bytes], 'image.jpg', { type: 'image/jpeg' });
+              var fd = new FormData();
+              fd.append('image', file);
+              var r = await fetch('https://tineye.com/api/v1/result_json/?sort=score&order=desc',
+                    { method: 'POST', body: fd, credentials: 'include' });
+              if (!r.ok) { var t = await r.text(); throw new Error('HTTP ' + r.status + ' — ' + t.slice(0, 120)); }
+              var j = await r.json();
+              if (!j.query_hash) throw new Error('unexpected response');
+              location.replace('https://tineye.com/search/' + j.query_hash + '?sort=score&order=desc');
+                """.trimIndent()
+            }
+            else -> {
+                // Fail open: a visible error page, never a composition crash.
+                origin = "about:blank"
+                runBody = "fail('No direct-upload spec for ${engine.name} — please report this bug');"
+            }
         }
+        return origin to pageHtml(engine.name, image, runBody)
     }
 
-    /**
-     * Uploads the bitmap to imgdb.io (1-hour TTL) with Litterbox (1h) as
-     * fallback. No permanent host is used: every upload must expire within
-     * 1 hour. Returns a valid https URL, or null if both hosts fail.
-     */
-    suspend fun uploadToImageHost(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
-        // Try imgdb.io first (explicit 1h TTL, verified below)
-        val imgdbUrl = uploadToImgdb(bitmap)
-        if (imgdbUrl != null) {
-            Log.d(TAG, "Successfully uploaded to imgdb.io (1h expiration)")
-            return@withContext imgdbUrl
-        }
-
-        // Fallback to Litterbox (1h expiration)
-        Log.w(TAG, "imgdb.io failed, falling back to Litterbox")
-        val litterboxUrl = uploadToLitterbox(bitmap)
-        if (litterboxUrl != null) {
-            Log.d(TAG, "Successfully uploaded to Litterbox (1h expiration)")
-            return@withContext litterboxUrl
-        }
-
-        Log.e(TAG, "Both imgdb.io and Litterbox uploads failed")
-        null
-    }
-
-    private fun compressForUpload(bitmap: Bitmap): ByteArray {
-        val resized = ImageUtils.resizeBitmap(bitmap, 1280)
-        val outputStream = ByteArrayOutputStream()
-        resized.compress(Bitmap.CompressFormat.JPEG, 90, outputStream)
-        return outputStream.toByteArray()
-    }
-
-    private fun validHttpsUrl(candidate: String?): String? {
-        val url = candidate?.trim()
-        return if (url != null && url.startsWith("https://") && !url.contains(Regex("\\s"))) {
-            url
-        } else {
-            Log.e(TAG, "Host returned invalid URL: $candidate")
-            null
-        }
-    }
-
-    /**
-     * Uploads to imgdb.io with an explicit 1-hour TTL (ttl=3600). The
-     * response's `expires` field is verified to be at most ~1 hour ahead —
-     * if the server ever ignored the TTL, the link is rejected rather than
-     * used beyond the promised lifetime.
-     */
-    private suspend fun uploadToImgdb(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
-        try {
-            val boundary = "----WebKitFormBoundary" + UUID.randomUUID().toString().replace("-", "")
-            val url = URL("https://imgdb.io/api/v1/upload?ttl=3600")
-
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                doInput = true
-                useCaches = false
-                connectTimeout = TIMEOUT
-                readTimeout = TIMEOUT
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-
-            val imageBytes = compressForUpload(bitmap)
-            Log.d(TAG, "Uploading to imgdb.io: ${imageBytes.size} bytes (ttl=3600s)")
-
-            DataOutputStream(connection.outputStream).use { dos ->
-                dos.writeBytes("--$boundary\r\n")
-                dos.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"image.jpg\"\r\n")
-                dos.writeBytes("Content-Type: image/jpeg\r\n\r\n")
-                dos.write(imageBytes)
-                dos.writeBytes("\r\n")
-                dos.writeBytes("--$boundary--\r\n")
-                dos.flush()
-            }
-
-            val responseCode = connection.responseCode
-            val body = (if (responseCode in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }
-            if (responseCode !in 200..299) {
-                Log.e(TAG, "imgdb.io upload failed: $responseCode $body")
-                return@withContext null
-            }
-
-            val json = org.json.JSONObject(body ?: "")
-            val imageUrl = validHttpsUrl(json.optString("url").ifEmpty { null })
-                ?: return@withContext null
-
-            // Enforce the 1-hour lifetime: reject anything expiring later.
-            val expires = json.optLong("expires", -1L)
-            val now = System.currentTimeMillis() / 1000
-            if (expires <= 0 || expires - now > 3600 + 60) {
-                Log.e(TAG, "imgdb.io link exceeds 1h lifetime (expires=$expires), rejecting")
-                return@withContext null
-            }
-            Log.d(TAG, "imgdb.io URL: $imageUrl (expires in ${expires - now}s)")
-            imageUrl
-        } catch (e: Exception) {
-            Log.e(TAG, "imgdb.io upload error", e)
-            null
-        }
-    }
-
-    /**
-     * Uploads to Litterbox.catbox.moe with 1-hour expiration for privacy
-     */
-    private suspend fun uploadToLitterbox(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
-        try {
-            val boundary = "----WebKitFormBoundary" + UUID.randomUUID().toString().replace("-", "")
-            val url = URL("https://litterbox.catbox.moe/resources/internals/api.php")
-
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                doInput = true
-                useCaches = false
-                connectTimeout = TIMEOUT
-                readTimeout = TIMEOUT
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-
-            val imageBytes = compressForUpload(bitmap)
-            Log.d(TAG, "Uploading to Litterbox: ${imageBytes.size} bytes")
-
-            DataOutputStream(connection.outputStream).use { dos ->
-                // reqtype=fileupload
-                dos.writeBytes("--$boundary\r\n")
-                dos.writeBytes("Content-Disposition: form-data; name=\"reqtype\"\r\n\r\n")
-                dos.writeBytes("fileupload\r\n")
-
-                // time=1h (1 hour expiration)
-                dos.writeBytes("--$boundary\r\n")
-                dos.writeBytes("Content-Disposition: form-data; name=\"time\"\r\n\r\n")
-                dos.writeBytes("1h\r\n")
-
-                // fileToUpload
-                dos.writeBytes("--$boundary\r\n")
-                dos.writeBytes("Content-Disposition: form-data; name=\"fileToUpload\"; filename=\"image.jpg\"\r\n")
-                dos.writeBytes("Content-Type: image/jpeg\r\n\r\n")
-                dos.write(imageBytes)
-                dos.writeBytes("\r\n")
-
-                dos.writeBytes("--$boundary--\r\n")
-                dos.flush()
-            }
-
-            val responseCode = connection.responseCode
-            if (responseCode in 200..299) {
-                val raw = connection.inputStream.bufferedReader().use { it.readText() }
-                val imageUrl = validHttpsUrl(raw)
-                if (imageUrl != null) Log.d(TAG, "Litterbox URL: $imageUrl (expires in 1h)")
-                imageUrl
-            } else {
-                Log.e(TAG, "Litterbox upload failed: $responseCode")
-                null
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Litterbox upload error", e)
-            null
-        }
-    }
-
-    // --- URL Generators ---
-
-    fun getGoogleLensUrl(imageUrl: String): String {
-        val encodedUrl = URLEncoder.encode(imageUrl, "UTF-8")
-        return "https://lens.google.com/uploadbyurl?url=$encodedUrl"
-    }
-    
-    fun getGoogleImagesUrl(imageUrl: String): String {
-        val encodedUrl = URLEncoder.encode(imageUrl, "UTF-8")
-        return "https://www.google.com/searchbyimage?image_url=$encodedUrl"
-    }
-
-    fun getBingUrl(imageUrl: String): String {
-        val encodedUrl = URLEncoder.encode(imageUrl, "UTF-8")
-        // Simplified Bing URL
-        return "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:$encodedUrl"
-    }
-
-    fun getYandexUrl(imageUrl: String): String {
-        val encodedUrl = URLEncoder.encode(imageUrl, "UTF-8")
-        return "https://yandex.com/images/search?rpt=imageview&url=$encodedUrl"
-    }
-
-    fun getTinEyeUrl(imageUrl: String): String {
-        val encodedUrl = URLEncoder.encode(imageUrl, "UTF-8")
-        return "https://tineye.com/search?url=$encodedUrl"
-    }
+    /** Shared fail-open scaffold: spinner text, inline error, Retry button. */
+    private fun pageHtml(engineName: String, image: EncodedImage, runBody: String): String = """
+        <!DOCTYPE html>
+        <html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          body { font-family: sans-serif; background: #fff; color: #333;
+                 display: flex; align-items: center; justify-content: center;
+                 height: 100vh; margin: 0; }
+          .msg { text-align: center; }
+          .err { color: #c00; margin-top: 12px; max-width: 80vw; word-break: break-word; }
+          .retry { margin-top: 12px; padding: 8px 16px; font-size: 14px; display: none; }
+        </style></head>
+        <body><div class="msg">Uploading to $engineName…<div class="err" id="err"></div>
+        <button class="retry" id="retry" onclick="run()">Retry</button></div>
+        <script>
+          var ENGINE = ${JSONObject.quote(engineName)};
+          var B64 = "${image.base64}";
+          function fail(m) {
+            try { console.warn('DIRECT[' + ENGINE + '] ' + m); } catch (e) {}
+            document.getElementById('err').textContent = 'Upload failed: ' + m;
+            document.getElementById('retry').style.display = 'inline-block';
+          }
+          function run() {
+            document.getElementById('err').textContent = '';
+            document.getElementById('retry').style.display = 'none';
+            try {
+              (async function () {
+                $runBody
+              })().catch(function (e) { fail(e && e.message ? e.message : e); });
+            } catch (e) { fail(e && e.message ? e.message : e); }
+          }
+          run();
+        </script></body></html>
+    """.trimIndent()
 }

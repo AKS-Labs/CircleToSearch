@@ -65,14 +65,20 @@ object AiChatUploader {
         val quotedSendSelector = JSONObject.quote(sendSelector)
         return """
             (function () {
-              if (window.__stAutopost) return;
-              window.__stAutopost = 1;
+              // Stage guard: 'sent' (this document already delivered the chat) and
+              // 'running' (another instance of this script is mid-flow — a second
+              // concurrent instance would re-attach after the first one sent and
+              // duplicate the upload) both block re-runs. Only a FAILED attempt
+              // allows a re-injection to retry the whole flow, and the Kotlin side
+              // only re-injects while the payload is still pending.
+              if (window.__stAutopostStage === 'sent' || window.__stAutopostStage === 'running') return;
+              window.__stAutopostStage = 'running';
               var ENGINE = ${JSONObject.quote(engine.name)};
               var B64 = "${image.base64}";
               var PROMPT = $quotedPrompt;
               var SEND_SEL = $quotedSendSelector;
               function log(m) { try { console.warn('AIPOST[' + ENGINE + '] ' + m); } catch (e) {} }
-              function fail(m) { log(m); return m; }
+              function fail(m) { window.__stAutopostStage = 'failed'; log(m); return m; }
               function q(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
               function waitFor(fn, ms) {
                 return new Promise(function (res) {
@@ -123,15 +129,24 @@ object AiChatUploader {
                 // signal that the image was registered; it also prevents ever
                 // sending a prompt without its image.
                 if (!send) return fail('attach-failed');
-                var composer = await waitFor(function () { return q('textarea'); }, 10000);
-                if (!composer) return fail('no-composer');
-                fillTextarea(composer, PROMPT);
-                await new Promise(function (r) { setTimeout(r, 400); });
-                send = firstEnabled(SEND_SEL);
-                if (!send) return fail('send-failed');
-                send.click();
-                log('sent');
-                return 'sent';
+              var composer = await waitFor(function () { return q('textarea'); }, 10000);
+              if (!composer) return fail('no-composer');
+              fillTextarea(q('textarea') || composer, PROMPT);
+              await new Promise(function (r) { setTimeout(r, 400); });
+              // The keyboard opening or a viewport relayout can recreate the
+              // composer node mid-flow — verify the text landed and re-fill
+              // against the fresh node before sending.
+              var check = q('textarea');
+              if (!check || check.value !== PROMPT) {
+                fillTextarea(check || composer, PROMPT);
+                await new Promise(function (r) { setTimeout(r, 300); });
+              }
+              send = firstEnabled(SEND_SEL);
+              if (!send) return fail('send-failed');
+              send.click();
+              window.__stAutopostStage = 'sent';
+              log('sent');
+              return 'sent';
               }
               run();
             })()

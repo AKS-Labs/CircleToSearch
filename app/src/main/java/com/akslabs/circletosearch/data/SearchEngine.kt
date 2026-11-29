@@ -58,22 +58,14 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
         is BraveLeo -> "Brave Leo"
     }
 
-    /** The chat page to load for AI engines, or null for the host-based image
-     *  search engines. This is the "kind" switch: a non-null engine consumes the
-     *  encoded image payload instead of a hosted URL. */
+    /** The chat page to load for AI engines, or null for the image-search
+     *  engines. This is the "kind" switch: a non-null engine consumes the
+     *  encoded image payload through an injected automation script, while
+     *  image-search engines go through a generated same-origin upload page. */
     val aiChatUrl: String?
         get() = when (this) {
             is DuckAI -> "https://duck.ai/"
             is BraveLeo -> "https://search.brave.com/ask"
             else -> null
-        }
-
-    /** Whether this engine's tab is built from a temporary image-host link.
-     *  AI chats and same-origin direct-upload engines (Yandex) deliver the
-     *  image directly and must not depend on the host succeeding. */
-    val usesImageHost: Boolean
-        get() = when (this) {
-            is Google, is Bing, is TinEye -> true
-            is Yandex, is DuckAI, is BraveLeo -> false
         }
 }

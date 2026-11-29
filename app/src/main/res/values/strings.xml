@@ -257,21 +257,19 @@
     <!-- Privacy Dialog -->
         <string name="title_privacy">Privacy &amp; data use</string>
         <string name="privacy_q_upload">Is my image uploaded anywhere besides the search engine?</string>
-        <string name="privacy_a_upload">Yes, temporarily — for Google, Bing and TinEye. The cropped image is uploaded to a temporary host to create a link the search engine can read:\n\n\u2022 ImageDB (imgdb.io) \u2014 primary host, auto-deleted after 1 hour\n\u2022 Litterbox \u2014 backup host, also auto-deleted after 1 hour\n\nYandex, Duck.ai and Brave Leo are the exceptions: the image is sent directly to them from the app — no image host in between.</string>
-        <string name="privacy_q_why_upload">Why is an upload needed?</string>
-        <string name="privacy_a_why_upload">Some image search engines don\'t accept image uploads directly from apps, so the image is uploaded first to get a link the engine can read. Yandex and the AI chats (Duck.ai, Brave Leo) are different: the image goes straight to them, through their own upload endpoint.</string>
+        <string name="privacy_a_upload">No. The image goes directly to the search engine or AI chat you picked — Google, Bing, Yandex, TinEye, Duck.ai or Brave Leo. There is no image host in between and no third-party copy.</string>
+        <string name="privacy_q_why_upload">How does the image reach the engine?</string>
+        <string name="privacy_a_why_upload">The search runs on the engine\'s own website: the app opens it in the tab and hands the image over through the site\'s own upload form, exactly like picking a file on the site. Only the circled area is sent, only to the engine you chose.</string>
         <string name="privacy_q_device">Does anything leave my device without my action?</string>
         <string name="privacy_a_device">No. Nothing is sent unless you trigger a search, and only the circled area is uploaded. Nothing else on the screen is read or sent.</string>
-        <string name="privacy_q_safe">Are ImageDB and Litterbox safe?</string>
-        <string name="privacy_a_safe">They need no account, allow anonymous uploads, and delete files automatically after 1 hour. This app is not affiliated with either service; if better privacy-first hosts are found, they may be replaced in a future release.\n\nRead their policies before use: ImageDB, Litterbox.</string>
         <string name="privacy_q_personal">Can I search personal content?</string>
-        <string name="privacy_a_personal">No. Don\'t search IDs, private documents, or anything sensitive — once uploaded, the host and the search engine have it.</string>
+        <string name="privacy_a_personal">No. Don\'t search IDs, private documents, or anything sensitive — once sent, the search engine has it.</string>
         <string name="privacy_q_store">Does the app store my images or links?</string>
         <string name="privacy_a_store">No. Images and URLs are never stored, tracked, or logged by this app.</string>
         <string name="privacy_q_developer">Can the developer see my images or links?</string>
         <string name="privacy_a_developer">No. The app has no server and collects no data — no stored images, no URLs, no search history.</string>
         <string name="privacy_reminder_title">Keep in mind</string>
-        <string name="privacy_reminder_body">Uploaded images can remain on the host\'s and search engine\'s servers, caches, and backups. Never search private content.</string>
+        <string name="privacy_reminder_body">Sent images can remain on the search engine\'s servers, caches, and backups. Never search private content.</string>
     <string name="btn_privacy_accept">I Understand &amp; Accept</string>
 
     <!-- Accessibility Disclosure Dialog -->
