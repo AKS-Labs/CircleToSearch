@@ -198,14 +198,19 @@ class UIPreferences(context: Context) {
         prefs.edit().putBoolean("preload_${engine.name}", enabled).apply()
     }
 
-    // Prompt sent with the circled image to AI-chat engines (Duck.ai). Read once
-    // per circle when the payload is built, so edits apply from the next circle.
-    fun getAiPrompt(): String {
-        val stored = prefs.getString(KEY_AI_PROMPT, null)?.trim()
-        return if (stored.isNullOrBlank()) DEFAULT_AI_PROMPT else stored
+    // Per-engine prompts sent with the circled image to AI-chat engines
+    // (Duck.ai / Brave Leo). Blank falls back to the legacy shared prompt (set
+    // before per-engine prompts existed), then the default — so an upgraded
+    // install keeps its configured prompt. Read once per circle when the payload
+    // is built: edits apply from the next circle onward.
+    fun getAiPrompt(engine: SearchEngine): String {
+        val stored = prefs.getString("ai_prompt_${engine.name}", null)?.trim()
+        if (!stored.isNullOrBlank()) return stored
+        val legacy = prefs.getString(KEY_AI_PROMPT, null)?.trim()
+        return if (legacy.isNullOrBlank()) DEFAULT_AI_PROMPT else legacy
     }
 
-    fun setAiPrompt(prompt: String) {
-        prefs.edit().putString(KEY_AI_PROMPT, prompt.trim()).apply()
+    fun setAiPrompt(engine: SearchEngine, prompt: String) {
+        prefs.edit().putString("ai_prompt_${engine.name}", prompt.trim()).apply()
     }
 }

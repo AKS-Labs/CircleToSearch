@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -373,6 +374,15 @@ private fun SettingsRootScreen(
             state.uiPreferences.setWebEngineOrder(webOrder.joinToString(",") { it.name })
         }
 
+        // Set custom prompt — one expandable row grouping the per-engine AI prompts
+        // (Duck.ai / Brave Leo). Read once per circle when the payload is built:
+        // edits apply from the next circle onward.
+        var aiPromptExpanded by remember { mutableStateOf(false) }
+        val aiPromptArrowRotation by animateFloatAsState(
+            if (aiPromptExpanded) 180f else 0f,
+            label = "aiPromptArrow",
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,11 +396,14 @@ private fun SettingsRootScreen(
                 onClick = { preloadExpanded = !preloadExpanded },
             )
             AnimatedVisibility(visible = preloadExpanded) {
+                // Six engines overflow a phone width — scroll horizontally instead
+                // of squeezing the favicons.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SearchEngine.values().forEach { engine ->
                         EnginePreloadChip(
@@ -444,6 +457,47 @@ private fun SettingsRootScreen(
                         { it.getDisplayName(context) },
                         { it.iconRes },
                     )
+                }
+            }
+
+            // Set custom prompt — one expandable row grouping the per-engine AI
+            // prompts (Duck.ai / Brave Leo), so the section explains itself.
+            // Generated from the engine list so future AI engines pick this up free.
+            SettingsGroupDivider()
+            SettingsItemRow(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.EditNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                title = stringResource(R.string.settings_ai_prompt_title),
+                subtitle = stringResource(R.string.ai_prompt_subtitle),
+                arrowRotation = aiPromptArrowRotation,
+                onClick = { aiPromptExpanded = !aiPromptExpanded },
+            )
+            AnimatedVisibility(visible = aiPromptExpanded) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SearchEngine.values().filter { it.aiChatUrl != null }.forEach { engine ->
+                        var enginePrompt by remember(engine) {
+                            mutableStateOf(state.uiPreferences.getAiPrompt(engine))
+                        }
+                        OutlinedTextField(
+                            value = enginePrompt,
+                            onValueChange = { value ->
+                                enginePrompt = value
+                                state.uiPreferences.setAiPrompt(engine, value)
+                            },
+                            label = { Text(stringResource(R.string.ai_prompt_engine_title, stringResource(engine.displayNameRes))) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -1086,24 +1140,6 @@ private fun SearchSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                // Prompt sent with the circled image to AI-chat engines. Read once
-                // per circle when the payload is built — edits apply from the next
-                // circle onward, not to tabs already open.
-                var aiPrompt by remember {
-                    mutableStateOf(state.uiPreferences.getAiPrompt())
-                }
-                OutlinedTextField(
-                    value = aiPrompt,
-                    onValueChange = { value ->
-                        aiPrompt = value
-                        state.uiPreferences.setAiPrompt(value)
-                    },
-                    label = { Text(stringResource(R.string.ai_prompt_title)) },
-                    supportingText = { Text(stringResource(R.string.ai_prompt_subtitle)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
         Spacer(modifier = Modifier.height(24.dp))

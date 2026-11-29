@@ -430,7 +430,8 @@
     <string name="settings_cat_zones_subtitle">Position, size &amp; gestures</string>
     <string name="settings_cat_search">Search</string>
     <string name="settings_cat_search_subtitle">Lens or Multi-Search launch mode</string>
-    <string name="ai_prompt_title">AI prompt</string>
+    <string name="settings_ai_prompt_title">Set custom prompt</string>
+    <string name="ai_prompt_engine_title">%1$s prompt</string>
     <string name="ai_prompt_subtitle">Sent with the circled image to Duck.ai and Brave Leo</string>
     <string name="engine_braveleo">Brave Leo</string>
     <string name="settings_cat_general_subtitle">Offline translator &amp; app options</string>

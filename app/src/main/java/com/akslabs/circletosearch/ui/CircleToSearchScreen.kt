@@ -1648,7 +1648,7 @@ fun CircleToSearchScreen(
                 val encodedImage = withContext(Dispatchers.IO) { ImageSearchUploader.encode(bmp) }
                 searchEngines.forEach { engine ->
                     if (engine.aiChatUrl != null && !aiAutopostPending.containsKey(engine)) {
-                        aiAutopostPending[engine] = encodedImage to uiPreferences.getAiPrompt()
+                        aiAutopostPending[engine] = encodedImage to uiPreferences.getAiPrompt(engine)
                     }
                 }
 
@@ -2966,25 +2966,31 @@ fun CircleToSearchScreen(
                             tonalElevation = 6.dp
                         ) {
                             val isDesktop = isDesktop(selectedEngine)
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(if (isDesktop) stringResource(R.string.menu_mobile_mode) else stringResource(R.string.menu_desktop_mode)) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isDesktop) Icons.Default.Smartphone else Icons.Default.DesktopWindows,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    val newSet = desktopModeEngines.toMutableSet()
-                                    if (newSet.contains(selectedEngine)) {
-                                        newSet.remove(selectedEngine)
-                                    } else {
-                                        newSet.add(selectedEngine)
+                            // AI-chat tabs manage their own UA (Brave Leo must stay
+                            // desktop for the autopost; duck.ai is tuned for mobile),
+                            // so the desktop/mobile toggle can't do anything there —
+                            // hide it instead of offering a no-op.
+                            if (selectedEngine.aiChatUrl == null) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (isDesktop) stringResource(R.string.menu_mobile_mode) else stringResource(R.string.menu_desktop_mode)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isDesktop) Icons.Default.Smartphone else Icons.Default.DesktopWindows,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        val newSet = desktopModeEngines.toMutableSet()
+                                        if (newSet.contains(selectedEngine)) {
+                                            newSet.remove(selectedEngine)
+                                        } else {
+                                            newSet.add(selectedEngine)
+                                        }
+                                        desktopModeEngines = newSet
+                                        showMenu = false
                                     }
-                                    desktopModeEngines = newSet
-                                    showMenu = false
-                                }
-                            )
+                                )
+                            }
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(if (isDarkMode) stringResource(R.string.menu_light_mode) else stringResource(R.string.menu_dark_mode)) },
                                 leadingIcon = {
