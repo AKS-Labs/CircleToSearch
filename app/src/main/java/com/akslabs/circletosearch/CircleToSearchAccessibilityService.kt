@@ -2379,6 +2379,44 @@ class CircleToSearchAccessibilityService : AccessibilityService() {
         translatorBridge?.deactivate()
     }
 
+    /**
+     * Captures the current screen through the accessibility screenshot API and
+     * hands the software bitmap to [onCaptured] (callback thread = the capture
+     * executor — callers must hop to the main thread for UI work). No-op below
+     * API 30 — callers must handle the callback never arriving.
+     */
+    fun captureScreenThen(onCaptured: (Bitmap) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            android.util.Log.w("CircleToSearch", "captureScreenThen needs API 30+")
+            return
+        }
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            executor,
+            object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    try {
+                        val hardwareBuffer = screenshot.hardwareBuffer
+                        val bitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
+                        if (bitmap == null) {
+                            hardwareBuffer.close()
+                            return
+                        }
+                        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        hardwareBuffer.close()
+                        if (copy != null) onCaptured(copy)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    android.util.Log.e("CircleToSearch", "captureScreenThen failed: $errorCode")
+                }
+            },
+        )
+    }
+
     private var returnToAppSuppressed = false
 
     /**

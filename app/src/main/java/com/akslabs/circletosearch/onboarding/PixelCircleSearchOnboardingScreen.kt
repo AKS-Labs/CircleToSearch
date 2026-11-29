@@ -64,16 +64,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akslabs.circletosearch.R
@@ -550,47 +544,8 @@ private fun PrivacyRow(
   icon: ImageVector,
   title: String,
   body: String,
-  tone: PrivacyRowTone = PrivacyRowTone.Neutral,
-  links: Map<String, String> = emptyMap()
+  tone: PrivacyRowTone = PrivacyRowTone.Neutral
 ) {
-  val linkColor = MaterialTheme.colorScheme.primary
-  // Wraps every occurrence of a link name (e.g. "ImageDB", "Litterbox") in a
-  // clickable URL span that opens the service's privacy policy page.
-  val bodyText = remember(body, links, linkColor) {
-    buildAnnotatedString {
-      if (links.isEmpty()) {
-        append(body)
-      } else {
-        var i = 0
-        while (i <= body.length) {
-          val next = links.entries
-            .mapNotNull { (name, url) ->
-              val idx = body.indexOf(name, i)
-              if (idx >= 0) Triple(idx, name, url) else null
-            }
-            .minByOrNull { it.first }
-          if (next == null) {
-            if (i < body.length) append(body.substring(i))
-            break
-          }
-          val (idx, name, url) = next
-          append(body.substring(i, idx))
-          withLink(LinkAnnotation.Url(url)) {
-            withStyle(
-              SpanStyle(
-                color = linkColor,
-                fontWeight = FontWeight.Medium,
-                textDecoration = TextDecoration.Underline
-              )
-            ) {
-              append(name)
-            }
-          }
-          i = idx + name.length
-        }
-      }
-    }
-  }
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -616,7 +571,7 @@ private fun PrivacyRow(
       )
       Spacer(modifier = Modifier.height(4.dp))
       Text(
-        text = bodyText,
+        text = body,
         style = MaterialTheme.typography.bodySmall,
         lineHeight = 18.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -180,6 +180,39 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".TranslateTileService"
+            android:exported="true"
+            android:icon="@drawable/translate_indic_24px"
+            android:label="@string/qs_translate_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".ScreenTranslateTileService"
+            android:exported="true"
+            android:icon="@drawable/translate_screen"
+            android:label="@string/qs_screen_translate_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".CameraTileService"
+            android:exported="true"
+            android:icon="@drawable/camera"
+            android:label="@string/qs_camera_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.akslabs.circletosearch.fileprovider"

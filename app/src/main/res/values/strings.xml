@@ -219,8 +219,8 @@
     <string name="title_more_apps">More Apps by AKS-Labs</string>
     <string name="subtitle_explore_projects">Explore our other projects</string>
     <string name="section_our_apps">OUR APPS</string>
-    <string name="app_name_pixel_screenshots">Pixel Screenshots</string>
-    <string name="app_desc_pixel_screenshots">Screenshot Manager: Organize Screenshots via drag-and-drop instantly.</string>
+    <string name="app_name_pixel_screenshots">Screenshots</string>
+    <string name="app_desc_pixel_screenshots">Ever taken a screenshot and forgotten to organize it later? This app solves that in a pretty unique way.</string>
     <string name="app_name_tulsi_gallery">Tulsi Gallery</string>
     <string name="app_desc_tulsi_gallery">A sweet looking gallery app with OCR Text Search</string>
     <string name="app_name_circle_to_search_entry">Circle To Search</string>
@@ -230,7 +230,7 @@
     <string name="app_name_sandeshvahak">SandeshVahak</string>
     <string name="app_desc_sandeshvahak">Securely sync messages from your secondary device to your primary device using Telegram</string>
     <string name="btn_view_in_play_store">View in Play Store</string>
-    <string name="subtitle_view_in_play_store">See apps on Play Store</string>
+    <string name="subtitle_view_in_play_store"> </string>
     <string name="title_support_our_work">Support Our Work</string>
     <string name="subtitle_support">Your support helps us build better apps</string>
     <string name="section_choose_payment">CHOOSE PAYMENT METHOD</string>
@@ -409,8 +409,11 @@
     <string name="web_menu_open_image">Open image</string>
     <string name="engine_braveai">Brave AI</string>
 
-    <!-- Quick Settings Tile -->
+    <!-- Quick Settings Tiles -->
     <string name="qs_tile_label">CTS</string>
+    <string name="qs_translate_label">Translate</string>
+    <string name="qs_screen_translate_label">Screen Translate</string>
+    <string name="qs_camera_label">Camera</string>
 
     <!-- Triggers -->
     <string name="title_settings">Settings</string>
@@ -485,7 +488,7 @@
     <string name="info_made_by_akslabs">Made by AKS Labs</string>
     <string name="trigger_name_statusbar">Status bar</string>
     <string name="trigger_name_bubble">Bubble</string>
-    <string name="trigger_name_assistant">Home button</string>
+    <string name="trigger_name_assistant">Default assistant</string>
     <string name="trigger_statusbar_title">Status bar double-tap</string>
     <string name="trigger_statusbar_subtitle">Double-tap the status bar area to start</string>
     <string name="trigger_notch_title">Double-tap Notch</string>
@@ -511,8 +514,8 @@
     <string name="trigger_hw_subtitle">Starts Circle to Search</string>
     <string name="trigger_hw_vol_subtitle">Double-tap starts Circle to Search; a single tap still works normally</string>
     <string name="trigger_hw_long_subtitle">Hold briefly starts Circle to Search; tapping still works normally</string>
-    <string name="trigger_qs_title">Quick Settings tile</string>
-    <string name="trigger_qs_subtitle">Add the CTS tile from the Quick Settings edit screen</string>
+    <string name="trigger_qs_title">Quick Settings tiles</string>
+    <string name="trigger_qs_subtitle">Add the CTS, Translate, Screen Translate and Camera tiles from the Quick Settings edit screen</string>
     <string name="trigger_hw_notice">Hardware button triggers need the accessibility service enabled.</string>
     <string name="label_translator_title">Offline Translator</string>
     <string name="label_translator_subtitle">Open the translator home screen</string>

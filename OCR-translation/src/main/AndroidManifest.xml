@@ -214,28 +214,6 @@
         </receiver>
 
         <service
-            android:name=".QuickTranslateTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_translate_button"
-            android:label="@string/quick_tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".screenTranslate.LiveScreenTileService"
-            android:exported="true"
-            android:icon="@drawable/videocam"
-            android:label="@string/live_tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <service
             android:name=".AidlTranslationService"
             android:exported="true">
             <intent-filter>

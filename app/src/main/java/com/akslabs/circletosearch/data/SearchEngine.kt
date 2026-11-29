@@ -32,9 +32,9 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
 
     /** AI chat engines: receive the circled image DIRECTLY (no image host). The tab
      *  loads [aiChatUrl] and an injected script drives the site's own upload UI —
-     *  see AiChatUploader. Tab order default: the AI engines lead, then the host
-     *  engines. Saved order/enabled prefs match engines by name, so a saved
-     *  arrangement always wins over this default. */
+     *  see AiChatUploader. Tab order default: the AI engines lead, then the
+     *  image-search engines. Saved order/enabled prefs match engines by name, so a
+     *  saved arrangement always wins over this default. */
     object DuckAI : SearchEngine(R.string.engine_duckai, R.drawable.ic_engine_duckai)
 
     /** Brave's Leo-powered web chat ("Ask Brave" at search.brave.com/ask). Leo has

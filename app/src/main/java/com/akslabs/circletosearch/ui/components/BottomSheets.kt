@@ -247,7 +247,7 @@ fun MoreAppsBottomSheet(
                         title = stringResource(R.string.app_name_pixel_screenshots),
                         subtitle = stringResource(R.string.app_desc_pixel_screenshots),
 //                        isFoss = true,
-                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.akslabs.pixelscreenshots") }
+                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.akslabs.screenshots") }
                     )
 
                     AppItemWithDrawable(
@@ -255,7 +255,7 @@ fun MoreAppsBottomSheet(
                         title = stringResource(R.string.app_name_tulsi_gallery),
                         subtitle = stringResource(R.string.app_desc_tulsi_gallery),
                         isFoss = true,
-                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.aks_labs.tulsi") }
+                        onClick = { onAppSelected("https://github.com/AKS-Labs/tulsi") }
                     )
 
                     AppItemWithDrawable(
