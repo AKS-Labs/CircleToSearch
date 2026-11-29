@@ -67,4 +67,13 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
             is BraveLeo -> "https://search.brave.com/ask"
             else -> null
         }
+
+    /** Whether this engine's tab is built from a temporary image-host link.
+     *  AI chats and same-origin direct-upload engines (Yandex) deliver the
+     *  image directly and must not depend on the host succeeding. */
+    val usesImageHost: Boolean
+        get() = when (this) {
+            is Google, is Bing, is TinEye -> true
+            is Yandex, is DuckAI, is BraveLeo -> false
+        }
 }

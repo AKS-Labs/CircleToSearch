@@ -1113,6 +1113,7 @@ fun CircleToSearchScreen(
             (engine.aiChatUrl != null && aiAutopostPending.containsKey(engine))
 
     val AI_AUTOPOST_TAG = "ai-autopost"
+    val DIRECT_UPLOAD_TAG = "direct-upload"
 
     // AI-chat tabs rendered with the desktop UA ship no (or a desktop) viewport
     // meta, so the WebView lays the page out at ~980px and zooms out — a tiny UI.
@@ -1641,21 +1642,22 @@ fun CircleToSearchScreen(
                 // fully expanded — the user can swipe up for more.
                 scope.launch { scaffoldState.bottomSheetState.partialExpand() }
 
-                // AI-chat engines (aiChatUrl != null) receive the encoded image
-                // directly — built BEFORE the host attempt so they never depend on
-                // it. The prompt is read once per circle: an edit applies from the
-                // next circle onward, not to tabs already open.
+                // Direct-delivery engines (AI chats + Yandex) receive the encoded
+                // image directly — built BEFORE the host attempt so they never
+                // depend on it. The prompt is read once per circle: an edit applies
+                // from the next circle onward, not to tabs already open.
                 val encodedImage = withContext(Dispatchers.IO) { ImageSearchUploader.encode(bmp) }
                 searchEngines.forEach { engine ->
-                    if (engine.aiChatUrl != null && !aiAutopostPending.containsKey(engine)) {
+                    if (!engine.usesImageHost && !aiAutopostPending.containsKey(engine)) {
                         aiAutopostPending[engine] = encodedImage to uiPreferences.getAiPrompt(engine)
                     }
                 }
 
-                // Upload to host (host-based engines only). A host failure must not
-                // abort the AI tabs — the sheet lands on the first AI engine and
-                // the host-based engines simply get no tabs this circle.
-                if (hostedImageUrl == null && searchEngines.any { it.aiChatUrl == null }) {
+                // Upload to the host only when a host-based engine is present. A
+                // host failure must not abort the direct tabs — the sheet lands on
+                // the first AI engine and the host engines simply get no tabs this
+                // circle.
+                if (hostedImageUrl == null && searchEngines.any { it.usesImageHost }) {
                     val url = ImageSearchUploader.uploadToImageHost(bmp)
                     if (url != null) {
                         hostedImageUrl = url
@@ -1666,24 +1668,28 @@ fun CircleToSearchScreen(
                         }
                         Log.e(
                             "CircleToSearch",
-                            "Image host upload failed; only AI engine tabs are available this circle",
+                            "Image host upload failed; only direct tabs are available this circle",
                         )
                     }
                 }
 
-                // Generate URLs for ALL host engines (lightweight string op)
-                if (hostedImageUrl != null) {
-                    searchEngines.forEach { engine ->
-                        if (engine.aiChatUrl == null && !preloadedUrls.containsKey(engine)) {
-                            val url = when (engine) {
-                                SearchEngine.Google -> ImageSearchUploader.getGoogleLensUrl(hostedImageUrl!!)
-                                SearchEngine.Bing -> ImageSearchUploader.getBingUrl(hostedImageUrl!!)
-                                SearchEngine.Yandex -> ImageSearchUploader.getYandexUrl(hostedImageUrl!!)
-                                SearchEngine.TinEye -> ImageSearchUploader.getTinEyeUrl(hostedImageUrl!!)
+                // Generate tab targets for every engine (lightweight ops): hosted
+                // URLs for host engines, a direct-upload marker for Yandex — the
+                // factory intercepts it and loads the generated same-origin upload
+                // page (guide §4).
+                searchEngines.forEach { engine ->
+                    if (engine.usesImageHost && !preloadedUrls.containsKey(engine)) {
+                        val url = hostedImageUrl?.let {
+                            when (engine) {
+                                SearchEngine.Google -> ImageSearchUploader.getGoogleLensUrl(it)
+                                SearchEngine.Bing -> ImageSearchUploader.getBingUrl(it)
+                                SearchEngine.TinEye -> ImageSearchUploader.getTinEyeUrl(it)
                                 else -> null
                             }
-                            if (url != null) preloadedUrls[engine] = url
                         }
+                        if (url != null) preloadedUrls[engine] = url
+                    } else if (engine is SearchEngine.Yandex && !preloadedUrls.containsKey(engine)) {
+                        preloadedUrls[engine] = "direct-upload:${engine.name}"
                     }
                 }
 
@@ -2006,6 +2012,15 @@ fun CircleToSearchScreen(
                     super.onPageFinished(view, url)
                     samplePageBackgroundColor(view)
                     clearRefreshIfDone(view)
+                    // Direct-upload engines: once the results page has replaced the
+                    // generated upload page (history grew past it), clear history
+                    // and the tag so Back can't re-post the image (guide §4.3).
+                    if (view != null && view.tag == DIRECT_UPLOAD_TAG &&
+                        view.copyBackForwardList().size > 1
+                    ) {
+                        view.tag = null
+                        view.clearHistory()
+                    }
                     maybeFixAiViewport(view, url)
                     maybeInjectAiAutopost(view, url)
                     // Lens loads its result tabs via async RPCs after page finish.
@@ -2481,23 +2496,47 @@ fun CircleToSearchScreen(
                                              }
 
                                             webViews[engine] = webView
-                                            if (url != null) {
-                                                webView.loadUrl(url)
-                                            } else {
-                                                // AI-chat engine: load the real chat page and
-                                                // mark the tab so every onPageFinished injects
-                                                // the autopost script (payload already stored
-                                                // for this circle).
-                                                webView.tag = AI_AUTOPOST_TAG
-                                                webView.loadUrl(engine.aiChatUrl!!)
+                                            val directUpload = url != null && url.startsWith("direct-upload:")
+                                            when {
+                                                directUpload -> {
+                                                    // Same-origin direct upload page (guide §4):
+                                                    // POSTs the image the engine's own way from
+                                                    // the engine's origin, then navigates to the
+                                                    // results. Tagged so onPageFinished clears
+                                                    // history once the results replace the page.
+                                                    val image = aiAutopostPending[engine]?.first
+                                                    if (image != null) {
+                                                        webView.tag = DIRECT_UPLOAD_TAG
+                                                        val (base, html) =
+                                                            ImageSearchUploader.uploadPage(engine, image)
+                                                        webView.loadDataWithBaseURL(
+                                                            base,
+                                                            html,
+                                                            "text/html",
+                                                            "utf-8",
+                                                            null,
+                                                        )
+                                                    }
+                                                }
+                                                url != null -> webView.loadUrl(url)
+                                                else -> {
+                                                    // AI-chat engine: load the real chat page and
+                                                    // mark the tab so every onPageFinished injects
+                                                    // the autopost script (payload already stored
+                                                    // for this circle).
+                                                    webView.tag = AI_AUTOPOST_TAG
+                                                    webView.loadUrl(engine.aiChatUrl!!)
+                                                }
                                             }
                                             webView
                                         }
                                     },
                                     update = { webView ->
-                                        // AI tabs navigate inside the chat page — never
-                                        // re-point them at a hosted URL (there is none).
-                                        if (url != null && webView.url != url && url != webView.originalUrl) {
+                                        // AI + direct-upload tabs navigate on their own —
+                                        // never re-point them at a stored target URL.
+                                        if (url != null && !url.startsWith("direct-upload:") &&
+                                            webView.url != url && url != webView.originalUrl
+                                        ) {
                                             webView.loadUrl(url)
                                         }
                                     },

@@ -257,9 +257,9 @@
     <!-- Privacy Dialog -->
         <string name="title_privacy">Privacy &amp; data use</string>
         <string name="privacy_q_upload">Is my image uploaded anywhere besides the search engine?</string>
-        <string name="privacy_a_upload">Yes, temporarily — for the image search engines. The cropped image is uploaded to a temporary host to create a link the search engine can read:\n\n\u2022 ImageDB (imgdb.io) \u2014 primary host, auto-deleted after 1 hour\n\u2022 Litterbox \u2014 backup host, also auto-deleted after 1 hour\n\nDuck.ai and Brave Leo are the exceptions: the image is sent directly to them from the app — no image host in between.</string>
+        <string name="privacy_a_upload">Yes, temporarily — for Google, Bing and TinEye. The cropped image is uploaded to a temporary host to create a link the search engine can read:\n\n\u2022 ImageDB (imgdb.io) \u2014 primary host, auto-deleted after 1 hour\n\u2022 Litterbox \u2014 backup host, also auto-deleted after 1 hour\n\nYandex, Duck.ai and Brave Leo are the exceptions: the image is sent directly to them from the app — no image host in between.</string>
         <string name="privacy_q_why_upload">Why is an upload needed?</string>
-        <string name="privacy_a_why_upload">Image search engines don\'t accept image uploads directly from apps, so the image is uploaded first to get a link the engine can read. AI chats like Duck.ai and Brave Leo are different: the image goes straight to them, through their own upload page.</string>
+        <string name="privacy_a_why_upload">Some image search engines don\'t accept image uploads directly from apps, so the image is uploaded first to get a link the engine can read. Yandex and the AI chats (Duck.ai, Brave Leo) are different: the image goes straight to them, through their own upload endpoint.</string>
         <string name="privacy_q_device">Does anything leave my device without my action?</string>
         <string name="privacy_a_device">No. Nothing is sent unless you trigger a search, and only the circled area is uploaded. Nothing else on the screen is read or sent.</string>
         <string name="privacy_q_safe">Are ImageDB and Litterbox safe?</string>

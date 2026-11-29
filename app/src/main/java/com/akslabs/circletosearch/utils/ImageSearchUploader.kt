@@ -22,6 +22,7 @@ package com.akslabs.circletosearch.utils
 import android.graphics.Bitmap
 import android.util.Base64
 import android.util.Log
+import com.akslabs.circletosearch.data.SearchEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -50,6 +51,79 @@ object ImageSearchUploader {
         val outputStream = ByteArrayOutputStream()
         resized.compress(Bitmap.CompressFormat.JPEG, 90, outputStream)
         return EncodedImage(Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP))
+    }
+
+    /**
+     * Same-origin direct-upload page (guide §4, mechanism A) for engines whose
+     * site contract we've verified: loaded with the engine's origin as the base
+     * URL, the page POSTs the image exactly the way the engine's own site does
+     * and navigates itself to the results. Real browser, real cookies, same
+     * origin — bot walls that block scripted HTTP are not engaged.
+     *
+     * Yandex spec verified live (2026-11): POST the raw image bytes to
+     * images-apphost/image-download?cbird=111… (content-type from the blob),
+     * JSON response {cbir_id, sizes.orig.path}, then navigate to
+     * /images/search?rpt=imageview&url=…&cbir_id=…&cbir_page=search-by-image.
+     * Images below Yandex's minimum size are rejected with "Incorrect avatar
+     * size" — the page fails open with the error and a Retry button.
+     *
+     * @return the base origin for [android.webkit.WebView.loadDataWithBaseURL]
+     *         paired with the generated HTML document.
+     */
+    fun uploadPage(engine: SearchEngine, image: EncodedImage): Pair<String, String> {
+        when (engine) {
+            is SearchEngine.Yandex -> {
+                val html = """
+                    <!DOCTYPE html>
+                    <html><head><meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <style>
+                      body { font-family: sans-serif; background: #fff; color: #333;
+                             display: flex; align-items: center; justify-content: center;
+                             height: 100vh; margin: 0; }
+                      .msg { text-align: center; }
+                      .err { color: #c00; margin-top: 12px; max-width: 80vw; word-break: break-word; }
+                      .retry { margin-top: 12px; padding: 8px 16px; font-size: 14px; display: none; }
+                    </style></head>
+                    <body><div class="msg">Uploading to Yandex…<div class="err" id="err"></div>
+                    <button class="retry" id="retry" onclick="run()">Retry</button></div>
+                    <script>
+                      var B64 = "${image.base64}";
+                      function run() {
+                        document.getElementById('err').textContent = '';
+                        document.getElementById('retry').style.display = 'none';
+                        try {
+                          var bin = atob(B64), bytes = new Uint8Array(bin.length);
+                          for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+                          var blob = new Blob([bytes], { type: 'image/jpeg' });
+                          fetch('https://yandex.com/images-apphost/image-download?cbird=111&images_avatars_size=preview&images_avatars_namespace=images-cbir',
+                                { method: 'POST', body: blob })
+                            .then(function (r) {
+                              if (!r.ok) throw new Error('HTTP ' + r.status);
+                              return r.json();
+                            })
+                            .then(function (j) {
+                              var path = j && j.sizes && j.sizes.orig && j.sizes.orig.path;
+                              if (!path || !j.cbir_id) throw new Error('unexpected response');
+                              location.replace('https://yandex.com/images/search?rpt=imageview&url=' + encodeURIComponent(path) +
+                                '&cbir_id=' + encodeURIComponent(j.cbir_id) + '&cbir_page=search-by-image');
+                            })
+                            .catch(function (e) {
+                              document.getElementById('err').textContent = 'Upload failed: ' + e;
+                              document.getElementById('retry').style.display = 'inline-block';
+                            });
+                        } catch (e) {
+                          document.getElementById('err').textContent = 'Upload failed: ' + e;
+                          document.getElementById('retry').style.display = 'inline-block';
+                        }
+                      }
+                      run();
+                    </script></body></html>
+                """.trimIndent()
+                return "https://yandex.com/" to html
+            }
+            else -> throw IllegalArgumentException("No direct-upload spec for ${engine.name}")
+        }
     }
 
     /**
