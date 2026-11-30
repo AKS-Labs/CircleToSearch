@@ -242,6 +242,7 @@
     <string name="donate_paypal_subtitle">Works, but not recommended</string>
     <string name="donate_paypal_note" formatted="false">PayPal cuts heavy fees on small donations — e.g. $1 sent arrives as about ₹53 ($0.60); roughly 40% is lost to fees &amp; conversion</string>
     <string name="label_foss">FOSS</string>
+    <string name="label_badge_new">NEW</string>
     <!-- Circle to Search OCR language picker -->
     <string name="ocr_lang_button_cd">OCR language</string>
     <string name="ocr_lang_title">OCR languages</string>
