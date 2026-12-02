@@ -299,7 +299,7 @@ private fun CircleSearchWelcomeStep(reducedMotion: Boolean) {
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-          text = "Ready on your device",
+          text = "Search images. Extract text. Scan QR codes.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -328,7 +328,7 @@ private fun CircleSearchWelcomeStep(reducedMotion: Boolean) {
     Spacer(modifier = Modifier.height(8.dp))
 
     Text(
-      text = "Circle text, images, and QR codes without switching apps — straight from any screen with one gesture. Free, open source, and no account needed.",
+      text = "Search images, recognize text, and scan QR codes without switching apps. Access these features from any screen with a single gesture. Free, open source, no account required, and no personal data collection.",
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant
     )

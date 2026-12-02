@@ -19,6 +19,7 @@
 
 package com.akslabs.circletosearch
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -37,6 +38,9 @@ import android.service.quicksettings.TileService
 private fun TileService.launchTileTriggerActivity(mode: String) {
     val intent = Intent(this, TileTriggerActivity::class.java)
         .putExtra(TileTriggerActivity.EXTRA_TILE_MODE, mode)
+    // The PendingIntent overload exists only from API 34; below that the Intent
+    // overload is the only way to launch, though the API-34 stubs mark it
+    // deprecated — hence the explicit lint suppression on that branch.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         val pi = PendingIntent.getActivity(
             this,
@@ -46,6 +50,7 @@ private fun TileService.launchTileTriggerActivity(mode: String) {
         )
         startActivityAndCollapse(pi)
     } else {
+        @SuppressLint("StartActivityAndCollapseDeprecated")
         @Suppress("DEPRECATION")
         startActivityAndCollapse(intent)
     }

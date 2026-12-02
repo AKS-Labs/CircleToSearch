@@ -90,6 +90,15 @@ android {
         }
     }
 
+    lint {
+        // Enforcement tiers:
+        //   errors        -> fail the build
+        //   warnings      -> reported, build continues
+        //   informational -> reported, build continues
+        abortOnError = true
+        warningsAsErrors = false
+    }
+
     splits {
         abi {
             isEnable = true
