@@ -255,23 +255,25 @@
     <string name="ocr_lang_reset">Reset</string>
     <string name="ocr_lang_done">Done</string>
 
-    <!-- Privacy Dialog -->
-        <string name="title_privacy">Privacy &amp; data use</string>
-        <string name="privacy_q_upload">Is my image uploaded anywhere besides the search engine?</string>
-        <string name="privacy_a_upload">No. The image goes directly to the search engine or AI chat you picked — Google, Bing, Yandex, TinEye, Duck.ai or Brave Leo. There is no image host in between and no third-party copy.</string>
-        <string name="privacy_q_why_upload">How does the image reach the engine?</string>
-        <string name="privacy_a_why_upload">The search runs on the engine\'s own website: the app opens it in the tab and hands the image over through the site\'s own upload form, exactly like picking a file on the site. Only the circled area is sent, only to the engine you chose.</string>
-        <string name="privacy_q_device">Does anything leave my device without my action?</string>
-        <string name="privacy_a_device">No. Nothing is sent unless you trigger a search, and only the circled area is uploaded. Nothing else on the screen is read or sent.</string>
-        <string name="privacy_q_personal">Can I search personal content?</string>
-        <string name="privacy_a_personal">No. Don\'t search IDs, private documents, or anything sensitive — once sent, the search engine has it.</string>
-        <string name="privacy_q_store">Does the app store my images or links?</string>
-        <string name="privacy_a_store">No. Images and URLs are never stored, tracked, or logged by this app.</string>
-        <string name="privacy_q_developer">Can the developer see my images or links?</string>
-        <string name="privacy_a_developer">No. The app has no server and collects no data — no stored images, no URLs, no search history.</string>
-        <string name="privacy_reminder_title">Keep in mind</string>
-        <string name="privacy_reminder_body">Sent images can remain on the search engine\'s servers, caches, and backups. Never search private content.</string>
-    <string name="btn_privacy_accept">I Understand &amp; Accept</string>
+    <!-- Privacy & data use (onboarding step; reusable elsewhere) -->
+    <string name="title_privacy">Privacy &amp; data use</string>
+    <string name="privacy_subtitle">How the app handles data</string>
+    <string name="privacy_group_device">Screen capture &amp; search</string>
+    <string name="privacy_a_capture">When CircleToSearch is invoked, it captures the current screen and performs OCR locally on your device. When you draw a circle, the app crops the selected area locally and sends that image to enabled search services. No image is uploaded before you draw a circle.</string>
+    <string name="privacy_a_no_collection">No accounts, analytics, ads, or trackers. The developer operates no backend server and does not receive your screen content or search data.</string>
+    <string name="privacy_a_no_history">The app stores no search history, links, or logs.</string>
+    <string name="privacy_group_control">What is sent, and when</string>
+    <string name="privacy_a_user_action">When you start a search, only the cropped area is uploaded, directly to the selected search engine. The app sends nothing else and passes the image through no other server.</string>
+    <string name="privacy_a_engine_control">All search engines are enabled by default and can be turned off individually in settings. If every engine is off, no search can run and nothing is uploaded.</string>
+    <string name="privacy_reminder_title">What happens after you search</string>
+    <string name="privacy_reminder_body">Once a search runs, the engine receives the image &amp; IP address and may store it on its infrastructure. Avoid searching private documents, or anything sensitive.</string>
+    <string name="privacy_reminder_policies_title">Engines\' own policies apply</string>
+    <string name="privacy_reminder_policies_body">How long a search engine keeps the image &amp; IP address, and how it processes it, is defined by that engine\'s privacy policy. This app is not affiliated with any search engine and cannot influence their handling of your data.</string>
+    <string name="privacy_accept_label">I have read and understood the above</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_accept_finish">Accept &amp; Finish</string>
 
     <!-- Accessibility Disclosure Dialog -->
     <string name="title_accessibility_permission">Grant Accessibility Permission</string>

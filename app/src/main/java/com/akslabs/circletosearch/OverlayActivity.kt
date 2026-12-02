@@ -54,6 +54,10 @@ class OverlayActivity : ComponentActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Share the app's Google Sans Flex typography with the embedded
+        // translator module's own theme (its screens use TranslatorTheme).
+        dev.davidv.translator.ui.theme.typographyOverride =
+            com.akslabs.circletosearch.ui.theme.AppFlexTypography
         android.util.Log.d("CircleToSearch", "OverlayActivity onCreate")
         
         // Allow chrome://inspect attachment for diagnosing engine tabs (debug builds only)

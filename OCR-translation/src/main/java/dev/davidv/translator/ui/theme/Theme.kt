@@ -61,7 +61,7 @@ fun TranslatorTheme(
 
   MaterialTheme(
     colorScheme = colorScheme,
-    typography = Typography,
+    typography = typographyOverride ?: Typography,
     content = content,
   )
 }

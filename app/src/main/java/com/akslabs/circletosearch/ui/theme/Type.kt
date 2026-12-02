@@ -20,34 +20,106 @@
 package com.akslabs.circletosearch.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.akslabs.circletosearch.R
 
-// Set of Material typography styles to start with
-val Typography = Typography(
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    )
-    /* Other default text styles to override
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
+/**
+ * Google Sans Flex with the ROND axis fully rounded — the app-wide typeface,
+ * same face the home hero card and onboarding use.
+ *
+ * One entry per weight so Material styles and FontWeight overrides select the
+ * matching variation: with a single entry, every style would render at that
+ * entry's fixed weight regardless of the requested FontWeight.
+ */
+@OptIn(ExperimentalTextApi::class)
+val AppFlexFontFamily = FontFamily(
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(300),
+            FontVariation.Setting("ROND", 100f)
+        )
     ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(400),
+            FontVariation.Setting("ROND", 100f)
+        )
+    ),
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(500),
+            FontVariation.Setting("ROND", 100f)
+        )
+    ),
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(600),
+            FontVariation.Setting("ROND", 100f)
+        )
+    ),
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(700),
+            FontVariation.Setting("ROND", 100f)
+        )
+    ),
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(800),
+            FontVariation.Setting("ROND", 100f)
+        )
+    ),
+    Font(
+        R.font.google_sans_flex,
+        weight = FontWeight.Black,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(900),
+            FontVariation.Setting("ROND", 100f)
+        )
     )
-    */
 )
+
+// Material typography with every style set in Google Sans Flex (ROND 100).
+val AppFlexTypography = run {
+    val base = Typography()
+    Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = AppFlexFontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = AppFlexFontFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = AppFlexFontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = AppFlexFontFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = AppFlexFontFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = AppFlexFontFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = AppFlexFontFamily),
+        titleMedium = base.titleMedium.copy(fontFamily = AppFlexFontFamily),
+        titleSmall = base.titleSmall.copy(fontFamily = AppFlexFontFamily),
+        bodyLarge = base.bodyLarge.copy(
+            fontFamily = AppFlexFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            letterSpacing = 0.5.sp
+        ),
+        bodyMedium = base.bodyMedium.copy(fontFamily = AppFlexFontFamily),
+        bodySmall = base.bodySmall.copy(fontFamily = AppFlexFontFamily),
+        labelLarge = base.labelLarge.copy(fontFamily = AppFlexFontFamily),
+        labelMedium = base.labelMedium.copy(fontFamily = AppFlexFontFamily),
+        labelSmall = base.labelSmall.copy(fontFamily = AppFlexFontFamily)
+    )
+}

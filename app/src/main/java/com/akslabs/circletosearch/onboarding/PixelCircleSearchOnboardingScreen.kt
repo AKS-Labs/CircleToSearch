@@ -32,13 +32,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -118,11 +122,11 @@ fun PixelCircleSearchOnboardingScreen(
     topActionIcon = null,
     topActionDescription = null,
     onTopActionClick = null,
-    secondaryActionText = if (currentStep > 1) "Back" else "Skip",
+    secondaryActionText = if (currentStep > 1) stringResource(R.string.onboarding_back) else stringResource(R.string.onboarding_skip),
     onSecondaryActionClick = {
       if (currentStep > 1) currentStep-- else currentStep = totalSteps
     },
-    primaryActionText = if (isLastStep) "Accept & Finish" else "Next",
+    primaryActionText = if (isLastStep) stringResource(R.string.onboarding_accept_finish) else stringResource(R.string.onboarding_next),
     primaryActionEnabled = !isLastStep || privacyAccepted,
     onPrimaryActionClick = {
       if (currentStep < totalSteps) {
@@ -317,7 +321,7 @@ private fun CircleSearchWelcomeStep(reducedMotion: Boolean) {
 
     Text(
       text = "Search anything on your screen",
-      style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal),
+      style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
       color = MaterialTheme.colorScheme.onBackground
     )
 
@@ -431,65 +435,76 @@ private fun CircleSearchPrivacyStep(
           color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-          text = "How your searches are handled",
+          text = stringResource(R.string.privacy_subtitle),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
     }
 
-    // One grouped card, homescreen-style: rows separated by hairline dividers.
+    // Statement cards, homescreen-style: grouped by flow with hairline dividers.
+    // Flat statements read as commitments; the old Q&A format read as an
+    // interrogation. The honest limit gets its own visually distinct card.
     Surface(
       shape = RoundedCornerShape(28.dp),
       color = MaterialTheme.colorScheme.surfaceContainerLow,
       modifier = Modifier.fillMaxWidth()
     ) {
       Column {
-        PrivacyRow(
+        PrivacyGroupLabel(stringResource(R.string.privacy_group_device))
+        PrivacyStatement(
           icon = Icons.Default.Lock,
-          title = stringResource(R.string.privacy_q_device),
-          body = stringResource(R.string.privacy_a_device),
-          tone = PrivacyRowTone.Positive
+          body = stringResource(R.string.privacy_a_capture)
         )
         PrivacyDivider()
-        PrivacyRow(
+        PrivacyStatement(
+          icon = Icons.Default.Block,
+          body = stringResource(R.string.privacy_a_no_collection)
+        )
+        PrivacyDivider()
+        PrivacyStatement(
+          icon = Icons.Default.DeleteSweep,
+          body = stringResource(R.string.privacy_a_no_history)
+        )
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column {
+        PrivacyGroupLabel(stringResource(R.string.privacy_group_control))
+        PrivacyStatement(
           icon = Icons.Default.Send,
-          title = stringResource(R.string.privacy_q_upload),
-          body = stringResource(R.string.privacy_a_upload),
-          tone = PrivacyRowTone.Positive
+          body = stringResource(R.string.privacy_a_user_action)
         )
         PrivacyDivider()
-        PrivacyRow(
-          icon = Icons.Default.Info,
-          title = stringResource(R.string.privacy_q_why_upload),
-          body = stringResource(R.string.privacy_a_why_upload)
+        PrivacyStatement(
+          icon = Icons.Default.Tune,
+          body = stringResource(R.string.privacy_a_engine_control)
         )
-        PrivacyDivider()
-        PrivacyRow(
-          icon = Icons.Default.Warning,
-          title = stringResource(R.string.privacy_q_personal),
-          body = stringResource(R.string.privacy_a_personal),
-          tone = PrivacyRowTone.Warning
-        )
-        PrivacyDivider()
-        PrivacyRow(
-          icon = Icons.Default.CheckCircle,
-          title = stringResource(R.string.privacy_q_store),
-          body = stringResource(R.string.privacy_a_store),
-          tone = PrivacyRowTone.Positive
-        )
-        PrivacyDivider()
-        PrivacyRow(
-          icon = Icons.Default.CheckCircle,
-          title = stringResource(R.string.privacy_q_developer),
-          body = stringResource(R.string.privacy_a_developer),
-          tone = PrivacyRowTone.Positive
-        )
-        PrivacyDivider()
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHighest,
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column {
         PrivacyRow(
           icon = Icons.Default.Warning,
           title = stringResource(R.string.privacy_reminder_title),
           body = stringResource(R.string.privacy_reminder_body),
+          tone = PrivacyRowTone.Warning
+        )
+        PrivacyDivider()
+        PrivacyRow(
+          icon = Icons.Default.Policy,
+          title = stringResource(R.string.privacy_reminder_policies_title),
+          body = stringResource(R.string.privacy_reminder_policies_body),
           tone = PrivacyRowTone.Warning
         )
       }
@@ -528,7 +543,7 @@ private fun CircleSearchPrivacyStep(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
-          text = "I understand how my data is handled",
+          text = stringResource(R.string.privacy_accept_label),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
           color = MaterialTheme.colorScheme.onSurface
         )
@@ -577,6 +592,43 @@ private fun PrivacyRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
     }
+  }
+}
+
+@Composable
+private fun PrivacyGroupLabel(text: String) {
+  Text(
+    text = text,
+    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 2.dp)
+  )
+}
+
+@Composable
+private fun PrivacyStatement(
+  icon: ImageVector,
+  body: String
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.Top
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(22.dp)
+    )
+    Spacer(modifier = Modifier.width(16.dp))
+    Text(
+      text = body,
+      style = MaterialTheme.typography.bodyMedium,
+      lineHeight = 20.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
   }
 }
 
