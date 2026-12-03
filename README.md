@@ -1,9 +1,14 @@
 <!-- ---------- Header ---------- -->
-<div align="fastlane/metadata/android/en-US/images/icon.png" width="200" height="200">
+<div align="center">
+  <img src="fastlane/metadata/android/en-US/images/icon.png"
+       width="200"
+       height="200"
+       alt="CircleToSearch">
   <h1>Circle To Search</h1>
-  <h3>Circle To Search: Multi-Engine Reverse Image Search</h3>
-  <p>🔒 <em>Google • Bing • Yandex • Tineye</em></p>
 
+  <h3>Circle To Search: Multi-Engine Reverse Image Search</h3>
+  <p>🔒 <em>Google • Bing • Yandex • Tineye • Duck.ai • Brave Leo</em></p>
+</div>
 <!-- ---------- Badges ---------- -->
   <div align="center">
     <!-- <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=flat-square"> -->
@@ -64,7 +69,7 @@ Think of it as having Google Lens, Bing Visual Search, Yandex, and TinEye all in
 - Only what you circle gets processed—nothing else
 - True Offline OCR: Text recognition works 100% locally on your device—no internet needed.
 - QR detection offline, Smart Scan offline—no unnecessary servers
-- Universal Compatibility: Works with any search engine (Google, Bing, Yandex, TinEye, ChatGPT).
+- Universal Compatibility: Works with any search engine <em>Google • Bing • Yandex • Tineye • Duck.ai • Brave Leo</em>.
 - Restored Utility: We brought back the "Share" and "Save" features Google removed.
 - Works on any Android device, not just expensive flagships
 - Works on De-Googled Devices no google programs needed.
@@ -72,30 +77,46 @@ Think of it as having Google Lens, Bing Visual Search, Yandex, and TinEye all in
 - **100% Independent**: Works flawlessly on **any Android phone** (Android 10+), without requiring Google Play Services or OEM-specific software.
 - **Privacy-First**: No background tracking or logs—just pure on-device selection.
 
-## ✨ Core Features
-
-### 🔍 Smart Search & AI
-- **Multi-Engine Support**: Instant reverse image search using Google Lens, Bing, Yandex, TinEye, **ChatGPT**, and **Perplexity**.
-- **Smart Native "Copy Text"**: Extract and copy text from any screen using **Offline OCR (Tesseract)** or **Hybrid Assist Mode**.
-- **Customizable OCR Models**: Import external high-accuracy Tesseract language models for specialized detection.
-- **Smart Entity Extraction**: Intelligent on-device scanning to seamlessly detect and manage smart content (like barcodes or key info).
-
-### 📱 Seamless OS Integration
-- **Universal Trigger**: Double-tap the status bar or configure the floating bubble to trigger instantly over any app.
-- **Set As Default Assistant**: Configure as your system's default Android Assistant to trigger directly via home button long-press or diagonal swipe.
-- **Smart Selection**: Draw a circle or scribble on the screen to seamlessly crop and select what you want to search.
-
-### 🎨 Beautiful & Customizable UI
-- **Modern Design**: Built from the ground up with elegant Material 3 components, smooth animations, and a highly polished interface.
-- **Playful Interactions**: Shows friendly, playful, and humorous messages whenever you use the app.
-- **Customizable Aesthetics**: Toggle UI elements, gradient borders, Dark Mode, and Desktop Mode for rendering search results.
-
-### 🌐 Quick Actions
-- **Fast Sharing**: Instantly copy URLs of search results.
-- **Open In Browser**: Bounce directly from the internal in-app viewer to your favorite external browser in one tap.
-
 ---
 
+## Core Features
+
+### Image Search
+- Search images using <em>Google • Bing • Yandex • Tineye • Duck.ai • Brave Leo</em>
+- Use Duck.ai and Brave Leo to search with selected images. Custom prompts are supported.
+- Capture photos with the camera and use them for image searches.
+- Select an area of the screen by drawing around it.
+- Images are sent directly to the selected service. No external image-hosting service is used.
+- Enable an optional confirmation before submitting image searches.
+
+### OCR and Translation
+- Recognize on-screen text locally using PP-OCRv6 Small.
+- Support for 15 OCR language scripts, bundled with the app.
+- Detect text containing multiple languages.
+- Translate recognized text offline.
+- Select recognized text using long-press or line-drawing gestures.
+- Select all text and copy recognized or translated text.
+- Manage OCR language settings and download language resources.
+
+### Screen Capture and Android Integration
+- Open the app using the floating bubble, status bar double-tap, notch interaction, or Quick Settings tile.
+- Set CircleToSearch as the default Android Assistant to use supported system gestures.
+- Capture photos for image search.
+- Save captured screens to the gallery.
+- Use the selection overlay without leaving the current app.
+
+### Interface and Customization
+- Material 3 interface with updated home and settings screens.
+- Customize the overlay, including its appearance, controls, gradient borders, and maximum height.
+- Dark mode and desktop-style search results.
+- Updated floating bubble interactions and animations.
+
+### Search and Sharing
+- Copy or share search result URLs.
+- Open search results in an external browser.
+- Configure custom prompts for supported AI assistants.
+
+----
 
 
 ## 📥 **Get Circle To Search**
@@ -151,8 +172,23 @@ Think of it as having Google Lens, Bing Visual Search, Yandex, and TinEye all in
 * 💬 Join the [AKS-Labs Telegram group](https://t.me/AKSLabs)
 * ☕ Maybe [**Donate**](https://github.com/sponsors/AKS-Labs), if you can.
 
+---
+
+## 🙏 **Credits**
+
+## Credits
+
+* [Offline Translator](https://github.com/DavidVentura/offline-translator) for the integrated module, including its OCR, translation functionality, and other features.
+* [Essentials](https://github.com/sameerasw/essentials) for animation utilities and supporting code.
+* [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) for the OCR technology used by Offline Translator.
+* [Material Icons](https://material.io/resources/icons/) for the icons.
 
 ---
+
+---
+---
+
+
 
 <p align="center">
   Made with ❤️ by <a href="https://github.com/akslabs">AKSLabs</a>
