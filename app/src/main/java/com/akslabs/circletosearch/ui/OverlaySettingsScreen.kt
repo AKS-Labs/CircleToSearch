@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -91,6 +94,7 @@ import com.akslabs.circletosearch.data.*
 import com.akslabs.circletosearch.isAccessibilityServiceEnabled
 import com.akslabs.circletosearch.ui.components.DonateBottomSheet
 import com.akslabs.circletosearch.ui.components.MoreAppsBottomSheet
+import com.akslabs.circletosearch.ui.components.StaggeredAppCluster
 import com.akslabs.circletosearch.ui.components.UnifiedSearchMethodSelector
 import com.akslabs.circletosearch.ui.wobblepulldown.WobbleHaptics
 import com.akslabs.circletosearch.ui.wobblepulldown.liquidRipple
@@ -373,6 +377,15 @@ private fun SettingsRootScreen(
             state.uiPreferences.setWebEngineOrder(webOrder.joinToString(",") { it.name })
         }
 
+        // Set custom prompt — one expandable row grouping the per-engine AI prompts
+        // (Duck.ai / Brave Leo). Read once per circle when the payload is built:
+        // edits apply from the next circle onward.
+        var aiPromptExpanded by remember { mutableStateOf(false) }
+        val aiPromptArrowRotation by animateFloatAsState(
+            if (aiPromptExpanded) 180f else 0f,
+            label = "aiPromptArrow",
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,11 +399,14 @@ private fun SettingsRootScreen(
                 onClick = { preloadExpanded = !preloadExpanded },
             )
             AnimatedVisibility(visible = preloadExpanded) {
+                // Six engines overflow a phone width — scroll horizontally instead
+                // of squeezing the favicons.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SearchEngine.values().forEach { engine ->
                         EnginePreloadChip(
@@ -444,6 +460,47 @@ private fun SettingsRootScreen(
                         { it.getDisplayName(context) },
                         { it.iconRes },
                     )
+                }
+            }
+
+            // Set custom prompt — one expandable row grouping the per-engine AI
+            // prompts (Duck.ai / Brave Leo), so the section explains itself.
+            // Generated from the engine list so future AI engines pick this up free.
+            SettingsGroupDivider()
+            SettingsItemRow(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.EditNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                title = stringResource(R.string.settings_ai_prompt_title),
+                subtitle = stringResource(R.string.ai_prompt_subtitle),
+                arrowRotation = aiPromptArrowRotation,
+                onClick = { aiPromptExpanded = !aiPromptExpanded },
+            )
+            AnimatedVisibility(visible = aiPromptExpanded) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SearchEngine.values().filter { it.aiChatUrl != null }.forEach { engine ->
+                        var enginePrompt by remember(engine) {
+                            mutableStateOf(state.uiPreferences.getAiPrompt(engine))
+                        }
+                        OutlinedTextField(
+                            value = enginePrompt,
+                            onValueChange = { value ->
+                                enginePrompt = value
+                                state.uiPreferences.setAiPrompt(engine, value)
+                            },
+                            label = { Text(stringResource(R.string.ai_prompt_engine_title, stringResource(engine.displayNameRes))) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -610,6 +667,39 @@ private fun SettingsRootScreen(
                         }
                     }
                     Spacer(modifier = Modifier.weight(1f))
+                    // Email bento pill (icon-only)
+                    val mailInteraction = remember { MutableInteractionSource() }
+                    val mailPressed by mailInteraction.collectIsPressedAsState()
+                    val mailScale by animateFloatAsState(
+                        targetValue = if (mailPressed) 0.95f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                        label = "mailSquish",
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .scale(mailScale)
+                            .clickable(interactionSource = mailInteraction, indication = null) {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(DEV_EMAIL_URL)))
+                                } catch (_: Exception) {
+                                }
+                            },
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Email,
+                                contentDescription = stringResource(R.string.label_email),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     // Donate: tertiary pill with spring squish, opens the donate sheet.
                     val donateInteraction = remember { MutableInteractionSource() }
                     val donatePressed by donateInteraction.collectIsPressedAsState()
@@ -645,7 +735,7 @@ private fun SettingsRootScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                // Action dock: GitHub source-code pill + Telegram / More apps / Donate.
+                // Action dock: GitHub source-code pill + Telegram + More apps.
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -712,48 +802,23 @@ private fun SettingsRootScreen(
                                 colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
                             )
                         }
-                        val mailInteraction = remember { MutableInteractionSource() }
-                    val mailPressed by mailInteraction.collectIsPressedAsState()
-                    val mailScale by animateFloatAsState(
-                        targetValue = if (mailPressed) 0.9f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                        label = "mailSquish",
-                    )
-                    FilledTonalIconButton(
-                        onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(DEV_EMAIL_URL)))
-                            } catch (_: Exception) {
-                            }
-                        },
-                        interactionSource = mailInteraction,
-                        modifier = Modifier.size(48.dp).scale(mailScale),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Email,
-                            contentDescription = stringResource(R.string.label_email),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    val appsInteraction = remember { MutableInteractionSource() }
-                        val appsPressed by appsInteraction.collectIsPressedAsState()
-                        val appsScale by animateFloatAsState(
-                            targetValue = if (appsPressed) 0.95f else 1f,
+                        val moreInteraction = remember { MutableInteractionSource() }
+                        val morePressed by moreInteraction.collectIsPressedAsState()
+                        val moreScale by animateFloatAsState(
+                            targetValue = if (morePressed) 0.9f else 1f,
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                            label = "appsSquish",
+                            label = "moreSquish",
                         )
-                        FilledTonalIconButton(
-                            onClick = onOpenMoreApps,
-                            interactionSource = appsInteraction,
-                            modifier = Modifier.size(48.dp).scale(appsScale),
+                        val moreAppsLabel = stringResource(R.string.label_more_apps)
+                        Row(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .scale(moreScale)
+                                .clickable(interactionSource = moreInteraction, indication = null) { onOpenMoreApps() }
+                                .semantics { contentDescription = moreAppsLabel },
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = stringResource(R.string.label_more_apps),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            StaggeredAppCluster(iconSize = 30.dp, overlap = 10.dp)
                         }
                     }
                 }

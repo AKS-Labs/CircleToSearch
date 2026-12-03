@@ -2,11 +2,16 @@ package com.akslabs.circletosearch.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -59,6 +65,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.akslabs.circletosearch.ui.theme.AppFlexFontFamily
+import com.akslabs.circletosearch.ui.theme.M3ExpressiveSpring
 import kotlinx.coroutines.delay
 
 /**
@@ -164,9 +172,19 @@ fun ExpressiveOnboardingScaffold(
             for (step in 1..totalSteps) {
               val isCurrent = step == currentStep
               val isPassed = step < currentStep
+              // M3 expressive morph: the current dot stretches out on a bouncy
+              // spring instead of snapping between sizes.
+              val dotWidth by animateDpAsState(
+                targetValue = if (isCurrent) 18.dp else 8.dp,
+                animationSpec = spring(
+                  dampingRatio = M3ExpressiveSpring.DampingBouncy,
+                  stiffness = M3ExpressiveSpring.StiffnessMedium
+                ),
+                label = "stepDotMorph"
+              )
               Box(
                 modifier = Modifier
-                  .size(if (isCurrent) 18.dp else 8.dp, 8.dp)
+                  .size(dotWidth, 8.dp)
                   .clip(CircleShape)
                   .background(
                     when {
@@ -260,9 +278,27 @@ fun ExpressiveOnboardingScaffold(
         ) {
           // Secondary text action (e.g. "Emergency call" in setup screenshot)
           if (secondaryActionText != null && onSecondaryActionClick != null) {
+            // M3 expressive touch: quiet squish on the text action — compresses
+            // without bounce, settles back on the expressive spring.
+            val secondaryInteraction = remember { MutableInteractionSource() }
+            val secondaryPressed by secondaryInteraction.collectIsPressedAsState()
+            val secondaryScale by animateFloatAsState(
+              targetValue = if (secondaryPressed) 0.96f else 1f,
+              animationSpec = if (secondaryPressed) {
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+              } else {
+                M3ExpressiveSpring.Bouncy
+              },
+              label = "secondarySquish"
+            )
             TextButton(
               onClick = onSecondaryActionClick,
+              interactionSource = secondaryInteraction,
               modifier = Modifier
+                .graphicsLayer {
+                  scaleX = secondaryScale
+                  scaleY = secondaryScale
+                }
                 .testTag("secondary_action_button")
                 .semantics { role = Role.Button }
             ) {
@@ -270,7 +306,8 @@ fun ExpressiveOnboardingScaffold(
                 text = secondaryActionText,
                 style = MaterialTheme.typography.labelLarge.copy(
                   fontWeight = FontWeight.Medium,
-                  fontSize = 15.sp
+                  fontSize = 15.sp,
+                  fontFamily = AppFlexFontFamily
                 ),
                 color = MaterialTheme.colorScheme.secondary
               )
@@ -279,17 +316,48 @@ fun ExpressiveOnboardingScaffold(
             Spacer(modifier = Modifier.weight(1f))
           }
 
-          // Primary native pill button (e.g. "Get started" in setup screenshot)
+          // Primary native pill button (e.g. "Get started" in setup screenshot).
+          // M3 expressive touch: it squishes slightly and morphs the pill to a
+          // tighter corner radius while pressed; both settle back on the
+          // expressive bouncy spring on release.
+          val primaryInteraction = remember { MutableInteractionSource() }
+          val primaryPressed by primaryInteraction.collectIsPressedAsState()
+          val primaryScale by animateFloatAsState(
+            targetValue = if (primaryPressed) 0.97f else 1f,
+            animationSpec = if (primaryPressed) {
+              spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+            } else {
+              M3ExpressiveSpring.Bouncy
+            },
+            label = "primarySquish"
+          )
+          val primaryCorner by animateDpAsState(
+            targetValue = if (primaryPressed) 16.dp else 28.dp,
+            animationSpec = if (primaryPressed) {
+              spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+            } else {
+              spring(
+                dampingRatio = M3ExpressiveSpring.DampingBouncy,
+                stiffness = M3ExpressiveSpring.StiffnessMedium
+              )
+            },
+            label = "primaryCornerMorph"
+          )
           Button(
             onClick = onPrimaryActionClick,
             enabled = primaryActionEnabled,
-            shape = RoundedCornerShape(28.dp),
+            interactionSource = primaryInteraction,
+            shape = RoundedCornerShape(primaryCorner),
             colors = ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.primary,
               contentColor = MaterialTheme.colorScheme.onPrimary
             ),
             modifier = Modifier
               .height(52.dp)
+              .graphicsLayer {
+                scaleX = primaryScale
+                scaleY = primaryScale
+              }
               .testTag("primary_action_button")
               .semantics { role = Role.Button }
           ) {
@@ -297,7 +365,8 @@ fun ExpressiveOnboardingScaffold(
               text = primaryActionText,
               style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                  fontFamily = AppFlexFontFamily
               ),
               modifier = Modifier.padding(horizontal = 12.dp)
             )

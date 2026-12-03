@@ -23,6 +23,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Host apps can swap the module's typography (e.g. to share their brand
+ * typeface with the embedded translator UI). When null, the default
+ * [Typography] below is used.
+ */
+@Volatile
+var typographyOverride: Typography? = null
+
 // Set of Material typography styles to start with
 val Typography =
   Typography(

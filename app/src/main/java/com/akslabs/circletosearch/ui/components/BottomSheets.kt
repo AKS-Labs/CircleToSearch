@@ -59,11 +59,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.akslabs.circletosearch.R
 
 
@@ -199,12 +202,7 @@ fun MoreAppsBottomSheet(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Apps,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    StaggeredAppCluster(iconSize = 30.dp, overlap = 10.dp)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.title_more_apps),
@@ -246,23 +244,23 @@ fun MoreAppsBottomSheet(
                         iconRes = R.drawable.logo,
                         title = stringResource(R.string.app_name_pixel_screenshots),
                         subtitle = stringResource(R.string.app_desc_pixel_screenshots),
-//                        isFoss = true,
-                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.akslabs.pixelscreenshots") }
+                        badge = stringResource(R.string.label_badge_new),
+                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.akslabs.screenshots") }
                     )
 
                     AppItemWithDrawable(
                         iconRes = R.drawable.tulsi,
                         title = stringResource(R.string.app_name_tulsi_gallery),
                         subtitle = stringResource(R.string.app_desc_tulsi_gallery),
-                        isFoss = true,
-                        onClick = { onAppSelected("https://play.google.com/store/apps/details?id=com.aks_labs.tulsi") }
+                        badge = stringResource(R.string.label_foss),
+                        onClick = { onAppSelected("https://github.com/AKS-Labs/tulsi") }
                     )
 
                     AppItemWithDrawable(
                         iconRes = R.drawable.cts1,
                         title = stringResource(R.string.app_name_circle_to_search_entry),
                         subtitle = stringResource(R.string.app_desc_circle_to_search_entry),
-                        isFoss = true,
+                        badge = stringResource(R.string.label_foss),
                         onClick = { onAppSelected("https://github.com/AKS-Labs/CircleToSearch") }
                     )
 
@@ -270,7 +268,7 @@ fun MoreAppsBottomSheet(
                         iconRes = R.drawable.chitralaya1,
                         title = stringResource(R.string.app_name_chitralaya),
                         subtitle = stringResource(R.string.app_desc_chitralaya),
-                        isFoss = true,
+                        badge = stringResource(R.string.label_foss),
                         onClick = { onAppSelected("https://github.com/AKS-Labs/CloudGallery") }
                     )
 
@@ -278,7 +276,7 @@ fun MoreAppsBottomSheet(
                         iconRes = R.drawable.sandeshvahak,
                         title = stringResource(R.string.app_name_sandeshvahak),
                         subtitle = stringResource(R.string.app_desc_sandeshvahak),
-                        isFoss = true,
+                        badge = stringResource(R.string.label_foss),
                         onClick = { onAppSelected("https://github.com/AKS-Labs/SandeshVahak") }
                     )
 
@@ -436,7 +434,7 @@ fun AppItemWithDrawable(
     iconRes: Int,
     title: String,
     subtitle: String,
-    isFoss: Boolean = false,
+    badge: String? = null,
     onClick: () -> Unit
 
 ) {
@@ -478,14 +476,14 @@ fun AppItemWithDrawable(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (isFoss) {
+                    if (badge != null) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.label_foss),
+                                text = badge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -506,6 +504,74 @@ fun AppItemWithDrawable(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                 modifier = Modifier.size(24.dp)
             )
+        }
+    }
+}
+/**
+ * Staggered, looping app-icon cluster: three app icons fanned like cards with a
+ * soft pop cycling through them. Used as the live preview of the More-apps
+ * content — in the More-apps sheet header and in the dev card's dock button —
+ * so the entry point advertises what's inside instead of a generic glyph.
+ */
+@Composable
+fun StaggeredAppCluster(
+    iconSize: Dp,
+    overlap: Dp,
+    modifier: Modifier = Modifier,
+) {
+    // Looping shuffle: each icon takes a turn popping to the front.
+    val shuffle = rememberInfiniteTransition(label = "appClusterShuffle")
+    val shuffleT by shuffle.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "appClusterShuffleT",
+    )
+    val icons = listOf(
+        com.akslabs.circletosearch.R.drawable.logo,
+        com.akslabs.circletosearch.R.drawable.tulsi,
+        com.akslabs.circletosearch.R.drawable.sandeshvahak,
+    )
+    val active = shuffleT.toInt().coerceIn(0, icons.lastIndex)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(-overlap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icons.forEachIndexed { index, res ->
+            val popped = index == active
+            val popScale by animateFloatAsState(
+                targetValue = if (popped) 1.18f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "appClusterPop$index",
+            )
+            Surface(
+                shape = RoundedCornerShape(iconSize * 0.3f),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shadowElevation = if (popped) 4.dp else 1.dp,
+                modifier = Modifier
+                    .size(iconSize)
+                    .zIndex(if (popped) 1f else 0f)
+                    .graphicsLayer {
+                        scaleX = popScale
+                        scaleY = popScale
+                        translationY = if (popped) -iconSize.toPx() * 0.07f else 0f
+                        rotationZ = (index - 1) * 8f
+                    },
+            ) {
+                Image(
+                    painter = painterResource(res),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

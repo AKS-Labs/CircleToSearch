@@ -75,6 +75,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Share the app's Google Sans Flex typography with the embedded
+        // translator module's own theme (its screens use TranslatorTheme).
+        dev.davidv.translator.ui.theme.typographyOverride =
+            com.akslabs.circletosearch.ui.theme.AppFlexTypography
         pendingSettingsPage = intent.getStringExtra(EXTRA_SETTINGS_PAGE)
         forceOnboarding = intent.getBooleanExtra(EXTRA_SHOW_ONBOARDING, false)
         setContent {
@@ -304,8 +308,6 @@ fun SupportDialog(
                             text = stringResource(R.string.support_body),
                             style = MaterialTheme.typography.bodyLarge,
                             lineHeight = 24.sp,
-                            textAlign = TextAlign.Center,
-                            fontWeight = FontWeight.Medium,
                             modifier = Modifier.fillMaxWidth()
                         )
 

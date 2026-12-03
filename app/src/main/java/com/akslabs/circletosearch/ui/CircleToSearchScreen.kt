@@ -61,6 +61,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -237,7 +238,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import androidx.webkit.WebViewFeature
 import androidx.webkit.UserAgentMetadata
-import com.akslabs.circletosearch.data.isDirectUpload
+import com.akslabs.circletosearch.utils.AiChatUploader
+import com.akslabs.circletosearch.utils.EncodedImage
 import kotlin.math.max
 import kotlin.math.min
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -867,7 +869,6 @@ fun CircleToSearchScreen(
     // Search State
     var selectedEngine by remember(searchEngines) { mutableStateOf<SearchEngine>(searchEngines.first()) }
     var searchUrl by remember { mutableStateOf<String?>(null) }
-    var hostedImageUrl by remember { mutableStateOf<String?>(null) }
     var pageBackgroundColor by remember { mutableStateOf(Color.White) }
     var refreshingEngine by remember { mutableStateOf<SearchEngine?>(null) }
     var isLoading by remember { mutableStateOf(false) }
@@ -1039,8 +1040,12 @@ fun CircleToSearchScreen(
         runCatching { popup.show() }
     }
 
-    // Helper to check desktop mode
-    fun isDesktop(engine: SearchEngine) = desktopModeEngines.contains(engine)
+    // Helper to check desktop mode. Brave Leo always wants the desktop UA: the
+    // mobile-UA /ask serves a composer-less landing state (device-tested —
+    // autopost died at attach-failed on a "blank home page"), while the desktop
+    // layout is what the autopost selectors were verified against.
+    fun isDesktop(engine: SearchEngine) =
+        desktopModeEngines.contains(engine) || engine is SearchEngine.BraveLeo
     
     // Removed auto-save of isDesktopMode for now as it is complex with per-tab
     // We could save "If ALL are desktop" or just the active one? 
@@ -1056,7 +1061,15 @@ fun CircleToSearchScreen(
     
     // Cache for preloaded URLs to avoid re-uploading/re-generating
     val preloadedUrls = remember { mutableMapOf<SearchEngine, String>() }
-    
+
+    // AI-chat engines (aiChatUrl != null, Phase 1: Duck.ai) don't take a hosted
+    // URL — they take the encoded image + prompt directly. Payloads persist per
+    // engine until the console reports "sent", because page loads are not
+    // one-shot: redirects, reloads and login flows each get a fresh injection
+    // attempt. Cleared with the rest of the per-circle state on a new circle.
+    val aiAutopostPending =
+        remember { mutableMapOf<SearchEngine, Pair<EncodedImage, String>>() }
+
     // WebView Cache
     val webViews = remember { mutableMapOf<SearchEngine, WebView>() }
 
@@ -1092,14 +1105,65 @@ fun CircleToSearchScreen(
         val re = refreshingEngine
         if (view != null && re != null && view === webViews[re]) refreshingEngine = null
     }
+
+    // Marks whether a tab has something to load: a hosted URL, or an AI-chat
+    // payload (encoded image + prompt) waiting to be sent.
+    fun tabHasContent(engine: SearchEngine): Boolean =
+        preloadedUrls.containsKey(engine) ||
+            (engine.aiChatUrl != null && aiAutopostPending.containsKey(engine))
+
+    val AI_AUTOPOST_TAG = "ai-autopost"
+    val DIRECT_UPLOAD_TAG = "direct-upload"
+
+    // AI-chat tabs rendered with the desktop UA ship no (or a desktop) viewport
+    // meta, so the WebView lays the page out at ~980px and zooms out — a tiny UI.
+    // Force device-width so the site's own responsive layout applies (verified
+    // on-device: innerWidth 980 → 411, composer back at phone size). Host engines
+    // are untouched.
+    fun maybeFixAiViewport(view: WebView?, url: String?) {
+        if (view == null) return
+        val engine = webViews.entries.firstOrNull { it.value === view }?.key ?: return
+        if (engine.aiChatUrl == null) return
+        view.evaluateJavascript(
+            """(function() {
+                var m = document.querySelector('meta[name=viewport]');
+                if (m && (m.content || '').indexOf('device-width') >= 0) return;
+                if (!m) {
+                    m = document.createElement('meta');
+                    m.name = 'viewport';
+                    document.head.appendChild(m);
+                }
+                m.content = 'width=device-width, initial-scale=1';
+            })()""",
+            null,
+        )
+    }
+
+    // AI tab injection, called from EVERY WebViewClient that can be attached to a
+    // tab (the factory client and both dark-mode swap clients) — each
+    // onPageFinished gets an attempt; the script's window.__stAutopost flag keeps
+    // it to one run per document, and the payload is consumed only on "sent".
+    fun maybeInjectAiAutopost(view: WebView?, url: String?) {
+        if (view == null || view.tag != AI_AUTOPOST_TAG) return
+        val engine = webViews.entries.firstOrNull { it.value === view }?.key ?: return
+        val payload = aiAutopostPending[engine] ?: return
+        Log.d("AiChat", "Injecting autopost for ${engine.name}")
+        view.evaluateJavascript(
+            AiChatUploader.autopostScript(engine, payload.first, payload.second),
+            null,
+        )
+    }
     
     // Update User Agent dynamically when desktop mode changes for a specific engine
     // This is now handled in the AndroidView update block or individual engine effects
     // BUT we need to force reload if the state changes.
     LaunchedEffect(desktopModeEngines) {
         webViews.forEach { (engine, wv) ->
-             val isDesktop = desktopModeEngines.contains(engine)
-             val newUserAgent = if (isDesktop) {
+             // isDesktop() includes Brave Leo's always-desktop requirement, so
+             // toggling desktop mode can't strip its UA (which would reload it
+             // into the composer-less mobile /ask).
+             val wantsDesktop = isDesktop(engine)
+             val newUserAgent = if (wantsDesktop) {
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             } else {
                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -1115,15 +1179,19 @@ fun CircleToSearchScreen(
     
     // Update WebViews when dark mode changes
     LaunchedEffect(isDarkMode) {
-        webViews.values.forEach { wv ->
+        webViews.forEach { (engine, wv) ->
             try {
-                // Update WebViewClient for dark mode
-                if (isDarkMode) {
+                // Update WebViewClient for dark mode. AI-chat tabs (aiChatUrl !=
+                // null) never get the invert CSS — they have their own dark theme
+                // and inverting turns it light.
+                if (isDarkMode && engine.aiChatUrl == null) {
                     wv.webViewClient = object : android.webkit.WebViewClient() {
                         override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeFixAiViewport(view, url)
+                            maybeInjectAiAutopost(view, url)
                             val darkModeCSS = """
                                 (function() {
                                     var style = document.createElement('style');
@@ -1143,6 +1211,8 @@ fun CircleToSearchScreen(
                             super.onPageFinished(view, url)
                             samplePageBackgroundColor(view)
                             clearRefreshIfDone(view)
+                            maybeFixAiViewport(view, url)
+                            maybeInjectAiAutopost(view, url)
                         }
                     }
                 }
@@ -1572,36 +1642,29 @@ fun CircleToSearchScreen(
                 // fully expanded — the user can swipe up for more.
                 scope.launch { scaffoldState.bottomSheetState.partialExpand() }
 
-                // Upload to host if needed (Multi-Search Mode)
-                if (hostedImageUrl == null) {
-                    val url = ImageSearchUploader.uploadToImageHost(bmp)
-                    if (url != null) {
-                        hostedImageUrl = url
-                    } else {
-                        isLoading = false
-                        return
+                // Every engine is direct-delivery now: the encoded image goes into
+                // the payload map and each tab gets a direct-upload marker that the
+                // factory replaces with a generated same-origin upload page (image
+                // search engines) or the engine's real chat page + autopost (AI
+                // engines). No image host is involved anywhere. The prompt is read
+                // once per circle: an edit applies from the next circle onward.
+                val encodedImage = withContext(Dispatchers.IO) { ImageSearchUploader.encode(bmp) }
+                searchEngines.forEach { engine ->
+                    if (!aiAutopostPending.containsKey(engine)) {
+                        aiAutopostPending[engine] = encodedImage to uiPreferences.getAiPrompt(engine)
                     }
                 }
 
-                // Generate URLs for ALL engines (lightweight string op)
+                // Generate tab targets for every engine (lightweight ops).
                 searchEngines.forEach { engine ->
                     if (!preloadedUrls.containsKey(engine)) {
-                        val url = when (engine) {
-                            SearchEngine.Google -> ImageSearchUploader.getGoogleLensUrl(hostedImageUrl!!)
-                            SearchEngine.Bing -> ImageSearchUploader.getBingUrl(hostedImageUrl!!)
-                            SearchEngine.Yandex -> ImageSearchUploader.getYandexUrl(hostedImageUrl!!)
-                            SearchEngine.TinEye -> ImageSearchUploader.getTinEyeUrl(hostedImageUrl!!)
-                            else -> null
-                        }
-                        if (url != null) preloadedUrls[engine] = url
+                        preloadedUrls[engine] = "direct-upload:${engine.name}"
                     }
                 }
 
-                // Set initial URL
-                if (preloadedUrls.containsKey(selectedEngine)) {
-                     searchUrl = preloadedUrls[selectedEngine]
-                }
-                    
+                // Tab targets are direct-upload markers now — searchUrl stays null
+                // (the per-tab menus use the WebView's live URL instead).
+
                 // SMART LOADING SEQUENCE
                 // Snapshot which engines auto-load this session — engines with
                 // preloading off stay on the manual placeholder until the user
@@ -1628,8 +1691,8 @@ fun CircleToSearchScreen(
                 }
             }
 
-            // Skip when this capture+method already ran (the multi flow sets
-            // hostedImageUrl, which re-triggers this effect).
+            // Skip when this capture+method already ran (each bitmap+method pair
+            // executes exactly once — re-entry comes from the ask-mode confirm).
             fun shouldRunVisualSearch(method: String): Boolean {
                 if (lastRanBitmap === selectedBitmap && lastRanMethod == method) return false
                 lastRanBitmap = selectedBitmap
@@ -1764,6 +1827,18 @@ fun CircleToSearchScreen(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                 } else {
                     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                }
+
+                // AI tabs run their autopost while alpha-0 background preloads are
+                // not visible — the default renderer policy throttles offscreen
+                // renderers, which froze the automation until the tab was opened.
+                // Keep the renderer at important priority so the script completes
+                // during the preload itself.
+                if (engine.aiChatUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setRendererPriorityPolicy(
+                        WebView.RENDERER_PRIORITY_IMPORTANT,
+                        false,
+                    )
                 }
 
                 // Dark Mode - Use CSS injection for universal compatibility
@@ -1906,7 +1981,7 @@ fun CircleToSearchScreen(
                 ) {
                     val host = request?.url?.host ?: ""
                     if (response != null && response.statusCode in 400..599 &&
-                        (host.contains("google") || host.contains("imgdb") || host.contains("catbox"))
+                        host.contains("google")
                     ) {
                         android.util.Log.e("LensDiag", "HTTP ${response.statusCode} ${response.reasonPhrase} ${request?.url}")
                     }
@@ -1916,6 +1991,17 @@ fun CircleToSearchScreen(
                     super.onPageFinished(view, url)
                     samplePageBackgroundColor(view)
                     clearRefreshIfDone(view)
+                    // Direct-upload engines: once the results page has replaced the
+                    // generated upload page (history grew past it), clear history
+                    // and the tag so Back can't re-post the image (guide §4.3).
+                    if (view != null && view.tag == DIRECT_UPLOAD_TAG &&
+                        view.copyBackForwardList().size > 1
+                    ) {
+                        view.tag = null
+                        view.clearHistory()
+                    }
+                    maybeFixAiViewport(view, url)
+                    maybeInjectAiAutopost(view, url)
                     // Lens loads its result tabs via async RPCs after page finish.
                     // Snapshot the network + DOM state so silent failures are visible.
                     if (url != null && url.contains("google.") && view != null) {
@@ -1984,8 +2070,9 @@ fun CircleToSearchScreen(
                             }
                         }, 4000)
                     }
-                    // Inject dark mode CSS if enabled
-                    if (isDarkMode) {
+                    // Inject dark mode CSS if enabled. AI-chat tabs are skipped:
+                    // they theme themselves and the invert hack turns them light.
+                    if (isDarkMode && engine.aiChatUrl == null) {
                         val darkModeCSS = """
                             (function() {
                                 var style = document.createElement('style');
@@ -2004,6 +2091,24 @@ fun CircleToSearchScreen(
             webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
                     val msg = consoleMessage?.message() ?: return super.onConsoleMessage(consoleMessage)
+                    // AI-chat autopost feedback: every AIPOST line is forwarded to
+                    // logcat (tag AiChat); "sent" consumes the pending payload so a
+                    // later refresh/navigation can never re-send the chat.
+                    if (msg.contains("AIPOST[")) {
+                        Log.d("AiChat", msg)
+                        // Engine names may contain non-word chars ("Duck.ai") —
+                        // capture everything up to the closing bracket.
+                        Regex("""AIPOST\[([^\]]+)\] sent""").find(msg)?.let { match ->
+                            aiAutopostPending.keys
+                                .firstOrNull { it.name == match.groupValues[1] }
+                                ?.let { aiAutopostPending.remove(it) }
+                        }
+                    }
+                    // Direct-upload pages report their failures through the same
+                    // channel (DIRECT[<Engine>] <step>) so logcat tells the story.
+                    if (msg.contains("DIRECT[")) {
+                        Log.d("DirectUpload", msg)
+                    }
                     val isNet = msg.contains("NET ") || msg.contains("NETBODY")
                     val isGoogleSrc = consoleMessage.sourceId()?.contains("google") == true
                     when {
@@ -2164,10 +2269,10 @@ fun CircleToSearchScreen(
 
                 // Reset everything when bitmap changes (new area selected)
                 LaunchedEffect(selectedBitmap) {
-                    hostedImageUrl = null
                     refreshingEngine = null
                     searchUrl = null
                     preloadedUrls.clear()
+                    aiAutopostPending.clear()
                     initializedEngines.clear() // Reset smart loading
                     autoLoadEngines = emptySet()
                     // Never carry the previous page's sampled tint into a new
@@ -2185,7 +2290,7 @@ fun CircleToSearchScreen(
                     webViews.clear()
                 }
 
-                LaunchedEffect(selectedBitmap, hostedImageUrl) {
+                LaunchedEffect(selectedBitmap) {
                     if (selectedBitmap == null) return@LaunchedEffect
                     // Privacy: "Off" — the crop stays on-device; nothing uploads and
                     // nothing ever leaves the device.
@@ -2213,10 +2318,19 @@ fun CircleToSearchScreen(
                     }
                 }
 
-                // Update searchUrl when engine changes
-                LaunchedEffect(selectedEngine, preloadedUrls) {
-                    if (preloadedUrls.containsKey(selectedEngine)) {
-                        searchUrl = preloadedUrls[selectedEngine]
+                // Tab targets are direct-upload markers — searchUrl is only ever a
+                // real page URL once a tab has navigated, so per-tab menus read the
+                // WebView's live URL first.
+
+                // Re-arm the autopost when an AI tab is opened: a background-tab run
+                // can still fail silently (throttled hydration), so selecting the
+                // tab re-attempts the still-pending payload in the foreground. The
+                // script's stage flag makes this duplicate-safe.
+                LaunchedEffect(selectedEngine) {
+                    if (selectedEngine.aiChatUrl != null) {
+                        webViews[selectedEngine]?.let { wv ->
+                            maybeInjectAiAutopost(wv, wv.url)
+                        }
                     }
                 }
 
@@ -2245,7 +2359,7 @@ fun CircleToSearchScreen(
                     val selectedInitialized = initializedEngines.contains(selectedEngine)
                     val selectedPendingAuto = selectedEngine in autoLoadEngines
                     val selectedPreloadOn = preloadEnabled[selectedEngine] ?: true
-                    if (isLoading || ((selectedInitialized || selectedPendingAuto) && preloadedUrls.containsKey(selectedEngine) && !webViews.containsKey(selectedEngine))) {
+                    if (isLoading || ((selectedInitialized || selectedPendingAuto) && tabHasContent(selectedEngine) && !webViews.containsKey(selectedEngine))) {
                          // We delay showing the loader slightly to avoid flicker if WebView attaches instantly
                         var showLoader by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
@@ -2258,7 +2372,7 @@ fun CircleToSearchScreen(
                                 ContainedLoadingIndicatorSample()
                              }
                         }
-                    } else if (!selectedInitialized && !selectedPendingAuto && preloadedUrls.containsKey(selectedEngine)) {
+                    } else if (!selectedInitialized && !selectedPendingAuto && tabHasContent(selectedEngine)) {
                         // Preloading off for this engine: nothing loads until the user acts.
                         // The sheet column is 800dp tall but peek height shows only its
                         // upper half — a centered placeholder falls below the fold. Lift
@@ -2348,10 +2462,16 @@ fun CircleToSearchScreen(
                     searchEngines.forEach { engine ->
                          // Logic: Render if it's in the initialized set (Smart Loading)
                          // This ensures we don't load everything at once, but once loaded, we keep it.
-                         if (initializedEngines.contains(engine) && preloadedUrls.containsKey(engine)) {
-                             val url = preloadedUrls[engine]!!
+                         // AI-chat engines (aiChatUrl != null) render from their pending
+                         // payload instead of a hosted URL. An existing AI tab must keep
+                         // rendering even after the payload is consumed on "sent" —
+                         // otherwise the chat would vanish mid-conversation.
+                         if (initializedEngines.contains(engine) &&
+                             (tabHasContent(engine) || webViews.containsKey(engine))
+                         ) {
+                             val url = preloadedUrls[engine]
                              val isSelected = (engine == selectedEngine)
-                             
+
                              androidx.compose.runtime.key(engine) {
                                 AndroidView(
                                     factory = { ctx ->
@@ -2366,14 +2486,54 @@ fun CircleToSearchScreen(
                                              if (isDesktop(engine)) {
                                                  webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                                              }
-                                            
+
                                             webViews[engine] = webView
-                                            webView.loadUrl(url)
+                                            when {
+                                                // AI-chat engines MUST be routed first: every
+                                                // engine's tab target is a direct-upload marker
+                                                // now, so the marker check alone would send AI
+                                                // engines into uploadPage (crashed the app).
+                                                engine.aiChatUrl != null -> {
+                                                    // Load the real chat page and mark the tab so
+                                                    // every onPageFinished injects the autopost
+                                                    // script (payload already stored this circle).
+                                                    webView.tag = AI_AUTOPOST_TAG
+                                                    webView.loadUrl(engine.aiChatUrl!!)
+                                                }
+                                                url != null -> {
+                                                    // Image-search engine: same-origin direct upload
+                                                    // page (guide §4) — POSTs the image the engine's
+                                                    // own way from the engine's origin, then navigates
+                                                    // to the results. Tagged so onPageFinished clears
+                                                    // history once the results replace the page.
+                                                    val image = aiAutopostPending[engine]?.first
+                                                    if (image != null) {
+                                                        webView.tag = DIRECT_UPLOAD_TAG
+                                                        val (base, html) =
+                                                            ImageSearchUploader.uploadPage(
+                                                                engine,
+                                                                image,
+                                                                java.util.Locale.getDefault().language,
+                                                            )
+                                                        webView.loadDataWithBaseURL(
+                                                            base,
+                                                            html,
+                                                            "text/html",
+                                                            "utf-8",
+                                                            null,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             webView
                                         }
                                     },
                                     update = { webView ->
-                                        if (webView.url != url && url != webView.originalUrl) {
+                                        // AI + direct-upload tabs navigate on their own —
+                                        // never re-point them at a stored target URL.
+                                        if (url != null && !url.startsWith("direct-upload:") &&
+                                            webView.url != url && url != webView.originalUrl
+                                        ) {
                                             webView.loadUrl(url)
                                         }
                                     },
@@ -2386,6 +2546,34 @@ fun CircleToSearchScreen(
                                 )
                              }
                         }
+                    }
+
+                    // While the sheet is only peeked (55%), the WebView consumes
+                    // vertical drags and scrolls the half-expanded page instead of
+                    // letting the user expand the sheet. A shield over the web area
+                    // expands the sheet on the first touch; once expanded it
+                    // disappears and the page is fully interactive. Not shown in the
+                    // preload-placeholder state (that state has its own shield).
+                    if (scaffoldState.bottomSheetState.targetValue != SheetValue.Expanded &&
+                        (selectedInitialized || selectedPendingAuto)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(2f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    scope.launch { scaffoldState.bottomSheetState.expand() }
+                                }
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures { change, _ ->
+                                        change.consume()
+                                        scope.launch { scaffoldState.bottomSheetState.expand() }
+                                    }
+                                },
+                        )
                     }
                 }
             }
@@ -2842,25 +3030,31 @@ fun CircleToSearchScreen(
                             tonalElevation = 6.dp
                         ) {
                             val isDesktop = isDesktop(selectedEngine)
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(if (isDesktop) stringResource(R.string.menu_mobile_mode) else stringResource(R.string.menu_desktop_mode)) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isDesktop) Icons.Default.Smartphone else Icons.Default.DesktopWindows,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    val newSet = desktopModeEngines.toMutableSet()
-                                    if (newSet.contains(selectedEngine)) {
-                                        newSet.remove(selectedEngine)
-                                    } else {
-                                        newSet.add(selectedEngine)
+                            // AI-chat tabs manage their own UA (Brave Leo must stay
+                            // desktop for the autopost; duck.ai is tuned for mobile),
+                            // so the desktop/mobile toggle can't do anything there —
+                            // hide it instead of offering a no-op.
+                            if (selectedEngine.aiChatUrl == null) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (isDesktop) stringResource(R.string.menu_mobile_mode) else stringResource(R.string.menu_desktop_mode)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isDesktop) Icons.Default.Smartphone else Icons.Default.DesktopWindows,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        val newSet = desktopModeEngines.toMutableSet()
+                                        if (newSet.contains(selectedEngine)) {
+                                            newSet.remove(selectedEngine)
+                                        } else {
+                                            newSet.add(selectedEngine)
+                                        }
+                                        desktopModeEngines = newSet
+                                        showMenu = false
                                     }
-                                    desktopModeEngines = newSet
-                                    showMenu = false
-                                }
-                            )
+                                )
+                            }
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(if (isDarkMode) stringResource(R.string.menu_light_mode) else stringResource(R.string.menu_dark_mode)) },
                                 leadingIcon = {
@@ -2924,12 +3118,15 @@ fun CircleToSearchScreen(
                                     Icon(Icons.Default.ContentCopy, contentDescription = null)
                                 },
                                 onClick = {
-                                    if (searchUrl != null) {
+                                    // Tabs are direct-upload now — copy the tab's LIVE
+                                    // url (the stored target is just an internal marker).
+                                    val currentUrl = webViews[selectedEngine]?.url ?: searchUrl
+                                    if (currentUrl != null) {
                                         val clipboard =
                                             context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                         val clip = android.content.ClipData.newPlainText(
                                             "Search URL",
-                                            searchUrl
+                                            currentUrl
                                         )
                                         clipboard.setPrimaryClip(clip)
                                     }

@@ -101,7 +101,7 @@ fun CircleToSearchTheme(
     CompositionLocalProvider(LocalDensity provides cappedDensity) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = AppFlexTypography,
             content = content
         )
     }

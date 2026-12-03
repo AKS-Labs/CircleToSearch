@@ -44,6 +44,10 @@ android {
 
     lint {
         disable += "MissingTranslation"
+        // Same enforcement tiers as the app module: errors fail the build;
+        // warnings and informational hints only report.
+        abortOnError = true
+        warningsAsErrors = false
         // The vendored dev.davidv.translator sources stay frozen (see the header
         // note), so their pre-existing lint debt lives in a baseline file and CI
         // fails only on NEW issues in this module.

@@ -30,8 +30,21 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
     object Yandex : SearchEngine(R.string.engine_yandex, R.drawable.ic_engine_yandex)
     object TinEye : SearchEngine(R.string.engine_tineye, R.drawable.ic_engine_tineye)
 
+    /** AI chat engines: receive the circled image DIRECTLY (no image host). The tab
+     *  loads [aiChatUrl] and an injected script drives the site's own upload UI —
+     *  see AiChatUploader. Tab order default: the AI engines lead, then the
+     *  image-search engines. Saved order/enabled prefs match engines by name, so a
+     *  saved arrangement always wins over this default. */
+    object DuckAI : SearchEngine(R.string.engine_duckai, R.drawable.ic_engine_duckai)
+
+    /** Brave's Leo-powered web chat ("Ask Brave" at search.brave.com/ask). Leo has
+     *  no standalone web app (leo.brave.com doesn't resolve) — /ask is the web
+     *  surface, anonymous, with image upload. */
+    object BraveLeo : SearchEngine(R.string.engine_braveleo, R.drawable.ic_engine_brave)
+
     companion object {
-        fun values(): List<SearchEngine> = listOf(Google, Bing, Yandex, TinEye)
+        fun values(): List<SearchEngine> =
+            listOf(DuckAI, BraveLeo, Google, Bing, Yandex, TinEye)
     }
 
     fun getDisplayName(context: Context): String = context.getString(displayNameRes)
@@ -41,8 +54,18 @@ sealed class SearchEngine(@StringRes val displayNameRes: Int, @DrawableRes val i
         is Bing -> "Bing"
         is Yandex -> "Yandex"
         is TinEye -> "TinEye"
+        is DuckAI -> "Duck.ai"
+        is BraveLeo -> "Brave Leo"
     }
-}
 
-val SearchEngine.isDirectUpload: Boolean
-    get() = false
+    /** The chat page to load for AI engines, or null for the image-search
+     *  engines. This is the "kind" switch: a non-null engine consumes the
+     *  encoded image payload through an injected automation script, while
+     *  image-search engines go through a generated same-origin upload page. */
+    val aiChatUrl: String?
+        get() = when (this) {
+            is DuckAI -> "https://duck.ai/"
+            is BraveLeo -> "https://search.brave.com/ask"
+            else -> null
+        }
+}

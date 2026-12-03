@@ -219,8 +219,8 @@
     <string name="title_more_apps">More Apps by AKS-Labs</string>
     <string name="subtitle_explore_projects">Explore our other projects</string>
     <string name="section_our_apps">OUR APPS</string>
-    <string name="app_name_pixel_screenshots">Pixel Screenshots</string>
-    <string name="app_desc_pixel_screenshots">Screenshot Manager: Organize Screenshots via drag-and-drop instantly.</string>
+    <string name="app_name_pixel_screenshots">Screenshots</string>
+    <string name="app_desc_pixel_screenshots">Ever taken a screenshot and forgotten to organize it later? This app solves that in a pretty unique way.</string>
     <string name="app_name_tulsi_gallery">Tulsi Gallery</string>
     <string name="app_desc_tulsi_gallery">A sweet looking gallery app with OCR Text Search</string>
     <string name="app_name_circle_to_search_entry">Circle To Search</string>
@@ -230,7 +230,7 @@
     <string name="app_name_sandeshvahak">SandeshVahak</string>
     <string name="app_desc_sandeshvahak">Securely sync messages from your secondary device to your primary device using Telegram</string>
     <string name="btn_view_in_play_store">View in Play Store</string>
-    <string name="subtitle_view_in_play_store">See apps on Play Store</string>
+    <string name="subtitle_view_in_play_store"> </string>
     <string name="title_support_our_work">Support Our Work</string>
     <string name="subtitle_support">Your support helps us build better apps</string>
     <string name="section_choose_payment">CHOOSE PAYMENT METHOD</string>
@@ -242,6 +242,7 @@
     <string name="donate_paypal_subtitle">Works, but not recommended</string>
     <string name="donate_paypal_note" formatted="false">PayPal cuts heavy fees on small donations — e.g. $1 sent arrives as about ₹53 ($0.60); roughly 40% is lost to fees &amp; conversion</string>
     <string name="label_foss">FOSS</string>
+    <string name="label_badge_new">NEW</string>
     <!-- Circle to Search OCR language picker -->
     <string name="ocr_lang_button_cd">OCR language</string>
     <string name="ocr_lang_title">OCR languages</string>
@@ -254,25 +255,25 @@
     <string name="ocr_lang_reset">Reset</string>
     <string name="ocr_lang_done">Done</string>
 
-    <!-- Privacy Dialog -->
-        <string name="title_privacy">Privacy &amp; data use</string>
-        <string name="privacy_q_upload">Is my image uploaded anywhere besides the search engine?</string>
-        <string name="privacy_a_upload">Yes, temporarily. The cropped image is uploaded to a temporary host to create a link the search engine can read:\n\n\u2022 ImageDB (imgdb.io) \u2014 primary host, auto-deleted after 1 hour\n\u2022 Litterbox \u2014 backup host, also auto-deleted after 1 hour</string>
-        <string name="privacy_q_why_upload">Why is an upload needed?</string>
-        <string name="privacy_a_why_upload">Search engines don\'t accept image uploads directly from apps. The image is uploaded first to get a link the search engine can read.</string>
-        <string name="privacy_q_device">Does anything leave my device without my action?</string>
-        <string name="privacy_a_device">No. Nothing is sent unless you trigger a search, and only the circled area is uploaded. Nothing else on the screen is read or sent.</string>
-        <string name="privacy_q_safe">Are ImageDB and Litterbox safe?</string>
-        <string name="privacy_a_safe">They need no account, allow anonymous uploads, and delete files automatically after 1 hour. This app is not affiliated with either service; if better privacy-first hosts are found, they may be replaced in a future release.\n\nRead their policies before use: ImageDB, Litterbox.</string>
-        <string name="privacy_q_personal">Can I search personal content?</string>
-        <string name="privacy_a_personal">No. Don\'t search IDs, private documents, or anything sensitive — once uploaded, the host and the search engine have it.</string>
-        <string name="privacy_q_store">Does the app store my images or links?</string>
-        <string name="privacy_a_store">No. Images and URLs are never stored, tracked, or logged by this app.</string>
-        <string name="privacy_q_developer">Can the developer see my images or links?</string>
-        <string name="privacy_a_developer">No. The app has no server and collects no data — no stored images, no URLs, no search history.</string>
-        <string name="privacy_reminder_title">Keep in mind</string>
-        <string name="privacy_reminder_body">Uploaded images can remain on the host\'s and search engine\'s servers, caches, and backups. Never search private content.</string>
-    <string name="btn_privacy_accept">I Understand &amp; Accept</string>
+    <!-- Privacy & data use (onboarding step; reusable elsewhere) -->
+    <string name="title_privacy">Privacy &amp; data use</string>
+    <string name="privacy_subtitle">How the app handles data</string>
+    <string name="privacy_group_device">Screen capture &amp; search</string>
+    <string name="privacy_a_capture">When CircleToSearch is invoked, it captures the current screen and performs OCR locally on your device. When you draw a circle, the app crops the selected area locally and sends that image to enabled search services. No image is uploaded before you draw a circle.</string>
+    <string name="privacy_a_no_collection">No accounts, analytics, ads, or trackers. The developer operates no backend server and does not receive your screen content or search data.</string>
+    <string name="privacy_a_no_history">The app stores no search history, links, or logs.</string>
+    <string name="privacy_group_control">What is sent, and when</string>
+    <string name="privacy_a_user_action">When you start a search, only the cropped area is uploaded, directly to the selected search engine. The app sends nothing else and passes the image through no other server.</string>
+    <string name="privacy_a_engine_control">All search engines are enabled by default and can be turned off individually in settings. If every engine is off, no search can run and nothing is uploaded.</string>
+    <string name="privacy_reminder_title">What happens after you search</string>
+    <string name="privacy_reminder_body">Once a search runs, the engine receives the image &amp; IP address and may store it on its infrastructure. Avoid searching private documents, or anything sensitive.</string>
+    <string name="privacy_reminder_policies_title">Engines\' own policies apply</string>
+    <string name="privacy_reminder_policies_body">How long a search engine keeps the image &amp; IP address, and how it processes it, is defined by that engine\'s privacy policy. This app is not affiliated with any search engine and cannot influence their handling of your data.</string>
+    <string name="privacy_accept_label">I have read and understood the above</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_accept_finish">Accept &amp; Finish</string>
 
     <!-- Accessibility Disclosure Dialog -->
     <string name="title_accessibility_permission">Grant Accessibility Permission</string>
@@ -411,8 +412,11 @@
     <string name="web_menu_open_image">Open image</string>
     <string name="engine_braveai">Brave AI</string>
 
-    <!-- Quick Settings Tile -->
+    <!-- Quick Settings Tiles -->
     <string name="qs_tile_label">CTS</string>
+    <string name="qs_translate_label">Translate</string>
+    <string name="qs_screen_translate_label">Screen Translate</string>
+    <string name="qs_camera_label">Camera</string>
 
     <!-- Triggers -->
     <string name="title_settings">Settings</string>
@@ -430,6 +434,10 @@
     <string name="settings_cat_zones_subtitle">Position, size &amp; gestures</string>
     <string name="settings_cat_search">Search</string>
     <string name="settings_cat_search_subtitle">Lens or Multi-Search launch mode</string>
+    <string name="settings_ai_prompt_title">Set custom prompt</string>
+    <string name="ai_prompt_engine_title">%1$s prompt</string>
+    <string name="ai_prompt_subtitle">Sent with the circled image to Duck.ai and Brave Leo</string>
+    <string name="engine_braveleo">Brave Leo</string>
     <string name="settings_cat_general_subtitle">Offline translator &amp; app options</string>
     <string name="settings_cat_about">About</string>
     <string name="settings_cat_about_subtitle">Version, licenses &amp; credits</string>
@@ -483,7 +491,7 @@
     <string name="info_made_by_akslabs">Made by AKS Labs</string>
     <string name="trigger_name_statusbar">Status bar</string>
     <string name="trigger_name_bubble">Bubble</string>
-    <string name="trigger_name_assistant">Home button</string>
+    <string name="trigger_name_assistant">Default assistant</string>
     <string name="trigger_statusbar_title">Status bar double-tap</string>
     <string name="trigger_statusbar_subtitle">Double-tap the status bar area to start</string>
     <string name="trigger_notch_title">Double-tap Notch</string>
@@ -509,8 +517,8 @@
     <string name="trigger_hw_subtitle">Starts Circle to Search</string>
     <string name="trigger_hw_vol_subtitle">Double-tap starts Circle to Search; a single tap still works normally</string>
     <string name="trigger_hw_long_subtitle">Hold briefly starts Circle to Search; tapping still works normally</string>
-    <string name="trigger_qs_title">Quick Settings tile</string>
-    <string name="trigger_qs_subtitle">Add the CTS tile from the Quick Settings edit screen</string>
+    <string name="trigger_qs_title">Quick Settings tiles</string>
+    <string name="trigger_qs_subtitle">Add the CTS, Translate, Screen Translate and Camera tiles from the Quick Settings edit screen</string>
     <string name="trigger_hw_notice">Hardware button triggers need the accessibility service enabled.</string>
     <string name="label_translator_title">Offline Translator</string>
     <string name="label_translator_subtitle">Open the translator home screen</string>

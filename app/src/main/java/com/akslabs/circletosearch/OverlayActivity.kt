@@ -54,6 +54,10 @@ class OverlayActivity : ComponentActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Share the app's Google Sans Flex typography with the embedded
+        // translator module's own theme (its screens use TranslatorTheme).
+        dev.davidv.translator.ui.theme.typographyOverride =
+            com.akslabs.circletosearch.ui.theme.AppFlexTypography
         android.util.Log.d("CircleToSearch", "OverlayActivity onCreate")
         
         // Allow chrome://inspect attachment for diagnosing engine tabs (debug builds only)
@@ -67,9 +71,23 @@ class OverlayActivity : ComponentActivity() {
         // clean Incognito profile loads the same URL fine.
         try {
             val cm = android.webkit.CookieManager.getInstance()
+            // Bing phase guide §3.5: preserve Bing's consent cookies (BCP/MSCC)
+            // so its banner doesn't reappear every session; everything else is
+            // wiped exactly as before — Google's accumulated cookies stay gone.
+            val consentCookies = cm.getCookie("https://www.bing.com/")
+                ?.split(';')
+                ?.map { it.trim() }
+                ?.filter { it.startsWith("BCP=") || it.startsWith("MSCC=") }
+                .orEmpty()
             cm.removeAllCookies { cm.flush() }
+            consentCookies.forEach { pair ->
+                cm.setCookie(
+                    "https://www.bing.com/",
+                    "$pair; Path=/; Max-Age=31536000; Secure",
+                )
+            }
             cm.flush()
-            android.util.Log.d("LensDiag", "COOKIES_CLEARED")
+            android.util.Log.d("LensDiag", "COOKIES_CLEARED (bing consent kept: ${consentCookies.size})")
         } catch (e: Exception) {
             android.util.Log.e("LensDiag", "cookie clear failed: $e")
         }

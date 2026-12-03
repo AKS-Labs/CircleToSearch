@@ -71,10 +71,19 @@ jobs:
 
       - name: Verify APK signature
         run: |
+          # apksigner ships inside the SDK's build-tools/<version>/ directory, which
+          # is not on the runner's PATH. Gradle already installed build-tools for the
+          # build, so resolve the newest installed version instead of pinning one.
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BT_DIR" ] || [ ! -x "$BT_DIR/apksigner" ]; then
+            echo "::error::apksigner not found under $SDK_ROOT/build-tools"
+            exit 1
+          fi
           APK_DIR="app/build/outputs/apk/release"
           for apk in "$APK_DIR"/*.apk; do
             echo "Verifying signature: $apk"
-            apksigner verify --print-certs "$apk"
+            "$BT_DIR/apksigner" verify --print-certs "$apk"
           done
 
       - name: Generate SHA-256 checksums
