@@ -220,7 +220,7 @@ class TranslationCoordinator(
             onDetectedRegions(boxes.map { it.orientedBox }, finalBitmap.width, finalBitmap.height)
           }
 
-          val plan =
+          var plan =
             try {
               catalog.ocrImagePlan(
                 ocrImage,
@@ -260,6 +260,10 @@ class TranslationCoordinator(
             "detect+ocr (lockpixels, no marshal): ${System.currentTimeMillis() - translateStart}ms",
           )
           Log.d("OCR", "complete, blocks=${plan.blocks.size}")
+
+          if (settingsManager.settings.value.onlineTranslationFallback) {
+            plan = translateUncoveredBlocksOnline(ocrImage, plan, to)
+          }
 
           val extractedText = plan.extractedText
           onMessage(TranslatorMessage.ImageTextDetected(extractedText))
@@ -573,6 +577,36 @@ class TranslationCoordinator(
       Log.e("TranslationCoordinator", "Failed to decode rendered overlay bitmap", e)
       null
     }
+  }
+
+  /**
+   * Blocks the on-device engine could not translate (no offline pack for their
+   * detected language) come back with the source text unchanged. Translates those
+   * online so any language works without downloading packs; blocks the offline
+   * engine did translate are left alone. On network failure the plan is returned
+   * as it was (original text stays on screen).
+   */
+  private suspend fun translateUncoveredBlocksOnline(
+    ocrImage: uniffi.bindings.OcrImage,
+    plan: uniffi.translator_core.PreparedImageOverlay,
+    to: Language,
+  ): uniffi.translator_core.PreparedImageOverlay {
+    val pending =
+      plan.blocks.withIndex().filter { (_, b) ->
+        b.sourceText.isNotBlank() && b.translatedText.trim() == b.sourceText.trim()
+      }
+    if (pending.isEmpty()) return plan
+    val start = System.currentTimeMillis()
+    val results = OnlineTranslator.translateAll(pending.map { it.value.sourceText }, to.code)
+    val translations = MutableList<String?>(plan.blocks.size) { null }
+    pending.forEachIndexed { k, (index, _) -> translations[index] = results[k] }
+    val applied = translations.count { it != null }
+    Log.i(
+      "TranslationCoordinator",
+      "online translation: $applied/${pending.size} blocks in ${System.currentTimeMillis() - start}ms",
+    )
+    if (applied == 0) return plan
+    return ocrImage.applyTranslations(plan, translations)
   }
 
   /**

@@ -68,4 +68,6 @@ data class AppSettings(
   val httpServerEnabled: Boolean = false,
   val httpServerPort: Int = 5000,
   val httpServerBindMode: HttpServerBindMode = HttpServerBindMode.LOCALHOST,
+  /** Translate image text online when no offline pack covers its language. */
+  val onlineTranslationFallback: Boolean = true,
 )

@@ -69,6 +69,8 @@
     <string name="settings_translit_japanese_spaces">Add spaces for Japanese transliteration</string>
     <string name="settings_translate_pdf_images">Translate images in PDFs</string>
     <string name="settings_camera_live_default">Translate camera live by default</string>
+    <string name="settings_online_translation_fallback">Translate online when no language pack</string>
+    <string name="settings_online_translation_fallback_summary">Screen and image text in languages without a downloaded pack is sent to an online translator (Google, Lingva as backup). The image itself is never uploaded.</string>
     <string name="settings_register_browser">Register as browser</string>
     <string name="settings_register_browser_desc">Offer to translate links from other apps.</string>
     <string name="settings_external_storage_perm_title">External Storage Permission</string>
