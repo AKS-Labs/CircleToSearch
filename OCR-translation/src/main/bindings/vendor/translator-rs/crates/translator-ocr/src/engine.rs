@@ -20,8 +20,18 @@ struct PpocrEngineKey {
     recognizers: Vec<(PpocrScript, String, String)>,
 }
 
+/// The warm PP-OCR engine, shared by every [`OcrEngine`] in the process.
+///
+/// Each `TranslatorSession` owns an `OcrEngine`, and an app can hold several
+/// sessions at once (every catalog open creates one). With a per-session cache
+/// each of them built its own detector + recognizers + ink pool, so two
+/// overlapping OCR calls from different sessions kept two full engines resident.
+/// A single process-wide slot keeps at most one engine alive; building is
+/// serialized by the lock, so concurrent callers with the same key share it.
+static WARM_ENGINE: Mutex<Option<(PpocrEngineKey, Arc<PpocrEngine>)>> = Mutex::new(None);
+
 pub struct OcrEngine {
-    warm: Mutex<Option<(PpocrEngineKey, Arc<PpocrEngine>)>>,
+    _private: (),
 }
 
 impl Default for OcrEngine {
@@ -32,8 +42,16 @@ impl Default for OcrEngine {
 
 impl OcrEngine {
     pub fn new() -> Self {
-        Self {
-            warm: Mutex::new(None),
+        Self { _private: () }
+    }
+
+    /// Drops the process-wide warm engine so its models and MNN buffers can be
+    /// freed. Callers still holding an `Arc` from an in-flight OCR keep it alive
+    /// until they finish; the next OCR call rebuilds the engine.
+    pub fn release(&self) {
+        let mut cache = WARM_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.take().is_some() {
+            log::info!("ppocr engine released");
         }
     }
 
@@ -158,12 +176,15 @@ impl OcrEngine {
                 .collect(),
         };
 
-        let mut cache = self.warm.lock().expect("ppocr cache poisoned");
+        let mut cache = WARM_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((cached_key, engine)) = cache.as_ref() {
             if cached_key == &key {
                 return Ok(Arc::clone(engine));
             }
         }
+        // Different key (whitelist / installed packs changed): drop the old engine
+        // before loading the new one so both are never resident at the same time.
+        cache.take();
         let loaded_scripts: Vec<_> = specs.iter().map(|s| s.script.as_slug()).collect();
         let engine = PpocrEngine::load(
             &det_path,

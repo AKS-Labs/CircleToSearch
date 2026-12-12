@@ -830,6 +830,14 @@ impl CatalogHandle {
         }
     }
 
+    /// Frees the process-wide warm OCR engine (detector, recognizers, ink pool and
+    /// their MNN buffers). Call when no OCR is expected soon, e.g. when an overlay
+    /// closes or on memory pressure; the next OCR call rebuilds it.
+    fn release_ocr_engine(&self) {
+        #[cfg(feature = "ppocr")]
+        self.session.release_ocr_engine();
+    }
+
     fn detect_image_boxes(
         &self,
         rgba_bytes: Vec<u8>,

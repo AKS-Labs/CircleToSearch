@@ -1540,10 +1540,22 @@ fun CircleToSearchScreen(
         val preScan = InstantOcrStore.stateFor(bmp)
         if (preScan == null) {
             // No capture-time scan runs for this image (gallery pick, assistant
-            // capture): scan here, exactly as before.
-            val output = InstantOcrScanner.scan(context, bmp) { instantRegions = it }
-            instantWords = output?.words
-            instantOcrDone = true
+            // capture): scan here. Register it in InstantOcrStore so a translate of
+            // this same bitmap waits for it and reuses its detection instead of
+            // running a second full OCR alongside it.
+            val state = InstantOcrStore.beginScan(bmp)
+            try {
+                val output = InstantOcrScanner.scan(context, bmp) {
+                    instantRegions = it
+                    state.regions = it
+                }
+                output?.let { state.detection = it.detection }
+                state.words = output?.words
+                instantWords = output?.words
+                instantOcrDone = true
+            } finally {
+                state.finish()
+            }
         } else {
             // Adopt the capture-time scan: it is already running (started when
             // the screenshot landed, overlapping the overlay launch) — regions

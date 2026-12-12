@@ -330,6 +330,9 @@ class LanguageCatalog private constructor(
     to: Language,
   ): uniffi.translator_core.PreparedImageOverlay = handle.retranslateImagePlan(prepared, from.code, to.code)
 
+  /** Frees the process-wide warm OCR engine; the next OCR call rebuilds it. */
+  fun releaseOcrEngine() = handle.releaseOcrEngine()
+
   @Throws(CatalogException::class)
   fun ocrImageDetect(
     img: uniffi.bindings.OcrImage,

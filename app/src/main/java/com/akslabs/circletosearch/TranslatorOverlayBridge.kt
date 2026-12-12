@@ -480,10 +480,12 @@ class TranslatorOverlayBridge(
         // is that scan's bitmap: the store shifts the boxes into this region's
         // crop coordinates. A different bitmap (select-mode sub-crop, fresh
         // re-capture) has no matching scan and detects fresh, as before.
+        // If that scan is still running, wait for it rather than starting a
+        // second full OCR in parallel (that doubled peak memory).
         translateRegionBitmap(
           cropped,
           region,
-          precomputedDetection = InstantOcrStore.detectionForCrop(
+          precomputedDetection = InstantOcrStore.awaitDetectionForCrop(
             screenshot,
             region.left,
             region.top,
