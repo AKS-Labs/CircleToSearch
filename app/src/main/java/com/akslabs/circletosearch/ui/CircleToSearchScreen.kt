@@ -1549,8 +1549,7 @@ fun CircleToSearchScreen(
                     instantRegions = it
                     state.regions = it
                 }
-                output?.let { state.detection = it.detection }
-                state.words = output?.words
+                output?.let { state.attach(it) }
                 instantWords = output?.words
                 instantOcrDone = true
             } finally {

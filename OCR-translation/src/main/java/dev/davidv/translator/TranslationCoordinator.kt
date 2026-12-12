@@ -331,6 +331,7 @@ class TranslationCoordinator(
     onDetectedRegions: (List<uniffi.translator_core.OrientedRect>, Int, Int) -> Unit = { _, _, _ -> },
     onOcrUnavailable: () -> Unit = {},
     onAutoSourceFailed: () -> Unit = {},
+    keepOcr: Boolean = false,
   ): OcrWordsResult? =
     withContext(Dispatchers.IO) {
       ocrMutex.withLock {
@@ -438,8 +439,10 @@ class TranslationCoordinator(
               imageWidth = bitmap.width,
               imageHeight = bitmap.height,
               detection = detection ?: emptyList(),
+              plan = if (keepOcr) plan else null,
+              ocrImage = if (keepOcr) ocrImage else null,
             )
-          ocrImage.close()
+          if (!keepOcr) ocrImage.close()
           result
         } catch (e: Exception) {
           Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
@@ -580,6 +583,98 @@ class TranslationCoordinator(
   }
 
   /**
+   * Translates a screen that was already fully OCR'd by the capture-time scan, without
+   * running OCR again: swaps in online translations for blocks the offline engine left
+   * untranslated, renders the overlay over the full image, then crops it to the
+   * requested region (and shifts word boxes into the crop). Roughly halves the time to
+   * a translated screen on slow devices, where OCR is ~10 s per pass.
+   *
+   * [plan] must come from [ocrWordsOnly] over the same image with the same target.
+   * Returns null on failure; callers then fall back to [translateImageWithOverlay].
+   */
+  suspend fun translateFromScan(
+    ocrImage: uniffi.bindings.OcrImage,
+    plan: PreparedImageOverlay,
+    to: Language,
+    cropLeft: Int,
+    cropTop: Int,
+    cropWidth: Int,
+    cropHeight: Int,
+  ): ProcessedImageResult? =
+    withContext(Dispatchers.IO) {
+      ocrMutex.withLock {
+        _isTranslating.value = true
+        val start = System.currentTimeMillis()
+        try {
+          val catalog = imageProcessor.loadCatalog() ?: return@withContext null
+          val fullW = plan.width.toInt()
+          val fullH = plan.height.toInt()
+          if (cropLeft < 0 || cropTop < 0 || cropWidth <= 0 || cropHeight <= 0 ||
+            cropLeft + cropWidth > fullW || cropTop + cropHeight > fullH
+          ) {
+            return@withContext null
+          }
+          val translated =
+            if (settingsManager.settings.value.onlineTranslationFallback) {
+              translateUncoveredBlocksOnline(ocrImage, plan, to)
+            } else {
+              plan
+            }
+
+          val full = Bitmap.createBitmap(fullW, fullH, Bitmap.Config.ARGB_8888)
+          val dstAddr = NativeBitmap.lockPixels(full)
+          if (dstAddr == 0L) {
+            Log.e("TranslationCoordinator", "lockPixels(scan output) failed")
+            full.recycle()
+            return@withContext null
+          }
+          val words =
+            try {
+              catalog.ocrImageRenderInto(ocrImage, translated, to, MIN_OVERLAY_FONT_SIZE_PX, dstAddr)
+            } finally {
+              NativeBitmap.unlockPixels(full)
+            }
+          val cropped =
+            if (cropLeft == 0 && cropTop == 0 && cropWidth == fullW && cropHeight == fullH) {
+              full
+            } else {
+              Bitmap.createBitmap(full, cropLeft, cropTop, cropWidth, cropHeight).also { full.recycle() }
+            }
+          val shift = { list: List<uniffi.translator_core.PositionedWord> ->
+            list.mapNotNull { w ->
+              val cx = w.bounds.cx - cropLeft
+              val cy = w.bounds.cy - cropTop
+              if (cx < 0f || cy < 0f || cx > cropWidth || cy > cropHeight) {
+                null
+              } else {
+                w.copy(bounds = w.bounds.copy(cx = cx, cy = cy))
+              }
+            }
+          }
+          val metadata =
+            translated.copy(
+              width = cropWidth.toUInt(),
+              height = cropHeight.toUInt(),
+              sourceWords = shift(translated.sourceWords),
+            )
+          Log.i("TranslationCoordinator", "translateFromScan (no re-OCR): ${System.currentTimeMillis() - start}ms")
+          ProcessedImageResult(
+            correctedBitmap = cropped,
+            extractedText = translated.extractedText,
+            translatedText = translated.translatedText,
+            metadata = metadata,
+            translatedWords = shift(words),
+          )
+        } catch (e: Exception) {
+          Log.e("TranslationCoordinator", "translateFromScan failed", e)
+          null
+        } finally {
+          _isTranslating.value = false
+        }
+      }
+    }
+
+  /**
    * Blocks the on-device engine could not translate (no offline pack for their
    * detected language) come back with the source text unchanged. Translates those
    * online so any language works without downloading packs; blocks the offline
@@ -656,4 +751,9 @@ data class OcrWordsResult(
   /** Full-resolution detection boxes from the same scan — lets callers skip a
    *  redundant detector run when translating the exact same image later. */
   val detection: List<uniffi.translator_core.DetectedTextBox> = emptyList(),
+  /** With `keepOcr`: the full OCR plan and the Rust-side image it was built from, so
+   *  a translate of the same image can render from them instead of re-running OCR.
+   *  The caller owns [ocrImage] and must close it. */
+  val plan: PreparedImageOverlay? = null,
+  val ocrImage: uniffi.bindings.OcrImage? = null,
 )

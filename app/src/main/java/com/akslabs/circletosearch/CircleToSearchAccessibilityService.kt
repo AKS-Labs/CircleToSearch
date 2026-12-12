@@ -1212,8 +1212,7 @@ class CircleToSearchAccessibilityService : AccessibilityService() {
                                     ) { ocrScanState.regions = it }
                                     // Detection must be stored too: the translate path
                                     // reuses it through InstantOcrStore.detectionForCrop.
-                                    output?.let { ocrScanState.detection = it.detection }
-                                    ocrScanState.words = output?.words
+                                    output?.let { ocrScanState.attach(it) }
                                 } finally {
                                     // Also on cancel, so a translate waiting on this
                                     // scan never hangs.

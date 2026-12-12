@@ -465,6 +465,9 @@ class AssistantTranslateOverlayBridge(
             region.width(),
             region.height(),
           ),
+          // Waited for above, so this is ready: the scan's full OCR result,
+          // rendered directly instead of OCR-ing the same screen again.
+          cachedScan = InstantOcrStore.awaitCachedOcr(screenshot),
         )
       } finally {
         capturedScanning = false
@@ -485,6 +488,7 @@ class AssistantTranslateOverlayBridge(
     bitmap: Bitmap,
     region: Rect,
     precomputedDetection: List<uniffi.translator_core.DetectedTextBox>? = null,
+    cachedScan: com.akslabs.circletosearch.utils.CachedOcr? = null,
   ) {
     val session = overlaySession
     val coordinator = translationCoordinator ?: return
@@ -493,8 +497,26 @@ class AssistantTranslateOverlayBridge(
     val ocrSourceLang = sourceLang ?: targetLang
 
     var ocrUnavailable = false
+    // The scan's plan is reusable only if it was built the way this translate would
+    // build it: automatic source, default reading order, same target language.
+    val scanResult =
+      cachedScan
+        ?.takeIf {
+          it.autoSource && isAutoSource && currentReadingOrderFor(sourceLang) == null &&
+            it.targetCode == targetLang.code
+        }?.let { scan ->
+          coordinator.translateFromScan(
+            scan.ocrImage,
+            scan.plan,
+            targetLang,
+            region.left.coerceAtLeast(0),
+            region.top.coerceAtLeast(0),
+            bitmap.width,
+            bitmap.height,
+          )
+        }
     val result =
-      withContext(Dispatchers.IO) {
+      scanResult ?: withContext(Dispatchers.IO) {
         coordinator.translateImageWithOverlay(
           ocrSourceLang,
           targetLang,

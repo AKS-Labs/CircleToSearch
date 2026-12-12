@@ -36,7 +36,25 @@ internal data class InstantOcrScan(
     val words: ImageWordSelection,
     val regions: DetectedRegions?,
     val detection: List<uniffi.translator_core.DetectedTextBox>,
+    /** The scan's full OCR result, kept so translating this capture can render
+     *  from it instead of OCR-ing the screen a second time. Owned by whoever
+     *  stores it in [InstantOcrStore]; must be closed. */
+    val cached: CachedOcr? = null,
 )
+
+/** A scan's OCR plan plus the Rust-side image it was built from. */
+internal class CachedOcr(
+    val plan: uniffi.translator_core.PreparedImageOverlay,
+    val ocrImage: uniffi.bindings.OcrImage,
+    /** Target language the plan was built for. */
+    val targetCode: String,
+    /** True when the scan ran with automatic source detection. */
+    val autoSource: Boolean,
+) {
+    fun close() {
+        runCatching { ocrImage.close() }
+    }
+}
 
 internal object InstantOcrScanner {
 
@@ -82,6 +100,7 @@ internal object InstantOcrScanner {
             bitmap = bmp,
             to = target,
             sourceSelection = sourceSelection,
+            keepOcr = true,
             onDetectedRegions = { boxes, w, h ->
                 val regions = DetectedRegions(w, h, boxes)
                 latestRegions = regions
@@ -115,6 +134,16 @@ internal object InstantOcrScanner {
             ),
             regions = latestRegions,
             detection = result.detection,
+            cached = result.plan?.let { plan ->
+                result.ocrImage?.let { image ->
+                    CachedOcr(
+                        plan = plan,
+                        ocrImage = image,
+                        targetCode = target.code,
+                        autoSource = sourceSelection is uniffi.translator_core.OcrSourceSelection.Auto,
+                    )
+                }
+            },
         )
     }
 }
@@ -159,6 +188,30 @@ internal object InstantOcrStore {
         suspend fun awaitDone() {
             finished.await()
         }
+
+        @Volatile internal var cached: CachedOcr? = null
+            private set
+
+        /** Stores the scan's results. The cached OCR is kept only while this is
+         *  still the current scan; otherwise it is closed straight away. */
+        fun attach(output: InstantOcrScan) {
+            detection = output.detection
+            words = output.words
+            val c = output.cached ?: return
+            synchronized(InstantOcrStore) {
+                if (InstantOcrStore.current === this) {
+                    cached?.close()
+                    cached = c
+                } else {
+                    c.close()
+                }
+            }
+        }
+
+        internal fun releaseCached() {
+            cached?.close()
+            cached = null
+        }
     }
 
     @Volatile private var current: ScanState? = null
@@ -168,7 +221,10 @@ internal object InstantOcrStore {
     /** Marks [bitmap] as the capture being scanned; the previous state is dropped. */
     fun beginScan(bitmap: Bitmap): ScanState {
         val state = ScanState(bitmap, generation)
-        current = state
+        synchronized(this) {
+            current?.releaseCached()
+            current = state
+        }
         return state
     }
 
@@ -199,7 +255,26 @@ internal object InstantOcrStore {
     }
 
     fun clear() {
-        current = null
+        synchronized(this) {
+            current?.releaseCached()
+            current = null
+        }
+    }
+
+    /**
+     * The capture-time scan's full OCR result for [bitmap], waiting (up to
+     * [timeoutMs]) if the scan is still running. Null when there is no matching
+     * scan, it failed, or it kept no result.
+     */
+    suspend fun awaitCachedOcr(
+        bitmap: Bitmap,
+        timeoutMs: Long = SCAN_WAIT_TIMEOUT_MS,
+    ): CachedOcr? {
+        val state = stateFor(bitmap) ?: return null
+        if (!state.done) {
+            withTimeoutOrNull(timeoutMs) { state.awaitDone() }
+        }
+        return stateFor(bitmap)?.cached
     }
 
     /**
