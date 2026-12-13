@@ -2,7 +2,7 @@
 //!
 //! On a ~4 GB phone (SD835, 3.8 GB usable) one full-screen still OCR run grew the
 //! process to ~1.4 GB and lmkd killed most other apps (launcher included). On such
-//! devices the pipeline trades a little speed for memory: fewer parallel sessions,
+//! devices the pipeline trades a little speed for memory: fewer ink sessions,
 //! a smaller detector input, and detector/ink buffers freed right after use.
 
 use std::sync::OnceLock;
@@ -16,10 +16,6 @@ const LOW_RAM_THRESHOLD_KB: u64 = 6 * 1024 * 1024;
 /// recognized text on a 1440x2880 chat screenshot. Recognition still crops from the
 /// full-resolution image, so only box localization sees the smaller input.
 pub const LOW_RAM_DET_MAX_PIXELS: u32 = 1_200_000;
-
-/// Rec sessions per loaded script on low-RAM devices (default 4). Each session keeps
-/// its own copy of the weights and activation buffers.
-pub const LOW_RAM_REC_SESSIONS: usize = 2;
 
 /// Ink-matte sessions on low-RAM devices (default: one per rayon worker, up to 8).
 pub const LOW_RAM_INK_SESSIONS: usize = 4;

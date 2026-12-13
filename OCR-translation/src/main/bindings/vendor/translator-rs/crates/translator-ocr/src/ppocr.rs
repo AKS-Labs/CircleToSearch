@@ -2590,11 +2590,10 @@ struct SplitCrop {
 
 impl PpocrRecognizer {
     fn load(model_path: &Path, keys_path: &Path) -> Result<Self, TranslatorError> {
-        let n = if crate::lowmem::low_ram_device() {
-            crate::lowmem::LOW_RAM_REC_SESSIONS
-        } else {
-            REC_PARALLELISM
-        };
+        // Kept at full parallelism on low-RAM devices too: with 2 sessions,
+        // recognition took ~7 s of a ~11.5 s scan on a Snapdragon 835, while 2 extra
+        // sessions cost tens of MB (measured on x86; not measured on that phone).
+        let n = REC_PARALLELISM;
         let mut sessions = Vec::with_capacity(n);
         for _ in 0..n {
             sessions.push(Mutex::new(MnnSession::load(model_path, 1)?));
