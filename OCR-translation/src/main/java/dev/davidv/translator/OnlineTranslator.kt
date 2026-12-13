@@ -31,9 +31,9 @@ object OnlineTranslator {
   private val LINE_BREAKS = Regex("\\s*\\n\\s*")
 
   /**
-   * Translates each text to [targetCode] (ISO 639-1, e.g. "en"). Returns a list 1:1
-   * with [texts]: the translation, or null when the text was blank, already in the
-   * target language, or every service failed for it.
+   * Translates each text to [targetCode] (ISO 639-1, e.g. "en"). The result's
+   * translations are 1:1 with [texts]: the translation, or null when the text was
+   * blank, already in the target language, or every service failed for it.
    *
    * Texts are sent together, one per line, in as few requests as possible: one round
    * trip instead of one per block (on a phone each request took a few hundred ms).
@@ -43,7 +43,7 @@ object OnlineTranslator {
   suspend fun translateAll(
     texts: List<String>,
     targetCode: String,
-  ): List<String?> =
+  ): Result =
     withContext(Dispatchers.IO) {
       val target = serviceCode(targetCode)
       // Block text may contain line breaks; the batch uses them as separators, and the
@@ -65,6 +65,7 @@ object OnlineTranslator {
       if (current.isNotEmpty()) batches += current
 
       val out = MutableList<String?>(texts.size) { null }
+      val detected = MutableList<String?>(texts.size) { null }
       val permits = Semaphore(MAX_PARALLEL)
       coroutineScope {
         batches
@@ -82,31 +83,46 @@ object OnlineTranslator {
                   null
                 }
               if (batched != null) {
-                batch.forEachIndexed { k, i -> out[i] = keepIfChanged(batched[k], flat[i]) }
+                val (lines2, source) = batched
+                batch.forEachIndexed { k, i ->
+                  out[i] = keepIfChanged(lines2[k], flat[i])
+                  detected[i] = source
+                }
               } else {
                 batch
                   .map { i -> async { i to permits.withPermit { translateOne(flat[i], target) } } }
                   .awaitAll()
-                  .forEach { (i, t) -> out[i] = t }
+                  .forEach { (i, t) ->
+                    out[i] = t.first
+                    detected[i] = t.second
+                  }
               }
             }
           }.awaitAll()
       }
-      out
+      Result(out, detected)
     }
 
-  /** One Google request for several lines; null if the reply has a different line count. */
+  /** [translations] 1:1 with the input texts; [detectedSources] holds the source
+   *  language code the service reported for each text, when it reported one. */
+  class Result(
+    val translations: List<String?>,
+    val detectedSources: List<String?>,
+  )
+
+  /** One Google request for several lines, plus the detected source language; null if
+   *  the reply has a different line count. */
   private fun googleBatch(
     lines: List<String>,
     targetCode: String,
-  ): List<String>? {
-    val (translated, _) = google(lines.joinToString("\n"), targetCode)
+  ): Pair<List<String>, String?>? {
+    val (translated, source) = google(lines.joinToString("\n"), targetCode)
     val parts = translated.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
     if (parts.size != lines.size) {
       Log.w(TAG, "google batch: ${lines.size} lines in, ${parts.size} out; retrying one by one")
       return null
     }
-    return parts
+    return parts to source
   }
 
   private fun keepIfChanged(
@@ -114,20 +130,21 @@ object OnlineTranslator {
     original: String,
   ): String? = translated.trim().takeUnless { it.isEmpty() || it == original.trim() }
 
+  /** Returns (translation or null, detected source code or null). */
   private fun translateOne(
     text: String,
     targetCode: String,
-  ): String? {
+  ): Pair<String?, String?> {
     val google = runCatching { google(text, targetCode) }
     google.exceptionOrNull()?.let { Log.w(TAG, "google failed: ${it.message}") }
     google.getOrNull()?.let { (translated, detected) ->
-      return translated.takeUnless { detected == targetCode || it.isBlank() || it == text }
+      return translated.takeUnless { detected == targetCode || it.isBlank() || it == text } to detected
     }
     val lingva = runCatching { lingva(text, targetCode) }
     lingva.exceptionOrNull()?.let { Log.w(TAG, "lingva failed: ${it.message}") }
     return lingva.getOrNull()?.let { (translated, detected) ->
-      translated.takeUnless { detected == targetCode || it.isBlank() || it == text }
-    }
+      translated.takeUnless { detected == targetCode || it.isBlank() || it == text } to detected
+    } ?: (null to null)
   }
 
   /** Returns (translation, detected source code). */

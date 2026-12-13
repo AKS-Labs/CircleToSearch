@@ -484,6 +484,26 @@ class AssistantTranslateOverlayBridge(
     }
   }
 
+  /** With "Auto" source, shows which language the text was detected as (e.g.
+   *  "✨ Turkish"); otherwise, or when nothing was detected, the normal label. */
+  private fun showDetectedSource(code: String?) {
+    val name =
+      code
+        ?.takeIf { isAutoSource && forcedSourceLanguage == null }
+        ?.let { c ->
+          (langStateManager.languageByCode(c) ?: langStateManager.languageByCode(c.substringBefore('-')))
+            ?.shortDisplayName
+            ?: java.util.Locale.forLanguageTag(c).getDisplayLanguage(java.util.Locale.ENGLISH)
+              .takeIf { it.isNotBlank() && it != c }
+              ?.replaceFirstChar { it.uppercase() }
+        }
+    if (name != null) {
+      ui.showDetectedSource(name)
+    } else {
+      ui.updateToolbarState(forcedSourceLanguage, forcedTargetLanguage, currentReadingOrderFor(forcedSourceLanguage), isAutoSource)
+    }
+  }
+
   private fun cropToRegion(full: Bitmap, region: Rect): Bitmap? {
     val cropLeft = region.left.coerceIn(0, full.width - 1)
     val cropTop = region.top.coerceIn(0, full.height - 1)
@@ -560,6 +580,7 @@ class AssistantTranslateOverlayBridge(
         translatedWords = result.translatedWords,
       )
     lastResult = TranslatedScreen(original = bitmap, translated = result.correctedBitmap, words = words, region = region)
+    showDetectedSource(result.detectedSourceCode)
     showingOriginal = false
     ui.setFlipActive(false)
     if (selectMode) {

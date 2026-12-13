@@ -400,6 +400,12 @@ class OverlayUI(
     )
   }
 
+  /** Shows the auto-detected source language in the toolbar ("✨ Turkish"), until
+   *  the next [updateToolbarState] resets it. */
+  fun showDetectedSource(name: String) {
+    sourceLabelView?.text = "✨ $name"
+  }
+
   fun showDotsMenu() {
     menuManager.showDotsMenu(
       listOf(

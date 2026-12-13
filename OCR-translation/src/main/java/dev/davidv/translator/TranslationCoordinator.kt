@@ -261,8 +261,11 @@ class TranslationCoordinator(
           )
           Log.d("OCR", "complete, blocks=${plan.blocks.size}")
 
+          var detectedSourceCode: String? = null
           if (settingsManager.settings.value.onlineTranslationFallback) {
-            plan = translateUncoveredBlocksOnline(ocrImage, plan, to)
+            val online = translateUncoveredBlocksOnline(ocrImage, plan, to)
+            plan = online.first
+            detectedSourceCode = online.second
           }
 
           val extractedText = plan.extractedText
@@ -296,6 +299,7 @@ class TranslationCoordinator(
             metadata = plan,
             translatedWords = translatedWords,
             ocrImage = ocrImage,
+            detectedSourceCode = detectedSourceCode,
           )
         } catch (e: Exception) {
           Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
@@ -614,11 +618,11 @@ class TranslationCoordinator(
           ) {
             return@withContext null
           }
-          val translated =
+          val (translated, detectedSourceCode) =
             if (settingsManager.settings.value.onlineTranslationFallback) {
               translateUncoveredBlocksOnline(ocrImage, plan, to)
             } else {
-              plan
+              plan to null
             }
 
           val full = Bitmap.createBitmap(fullW, fullH, Bitmap.Config.ARGB_8888)
@@ -664,6 +668,7 @@ class TranslationCoordinator(
             translatedText = translated.translatedText,
             metadata = metadata,
             translatedWords = shift(words),
+            detectedSourceCode = detectedSourceCode,
           )
         } catch (e: Exception) {
           Log.e("TranslationCoordinator", "translateFromScan failed", e)
@@ -685,23 +690,32 @@ class TranslationCoordinator(
     ocrImage: uniffi.bindings.OcrImage,
     plan: uniffi.translator_core.PreparedImageOverlay,
     to: Language,
-  ): uniffi.translator_core.PreparedImageOverlay {
+  ): Pair<uniffi.translator_core.PreparedImageOverlay, String?> {
     val pending =
       plan.blocks.withIndex().filter { (_, b) ->
         b.sourceText.isNotBlank() && b.translatedText.trim() == b.sourceText.trim()
       }
-    if (pending.isEmpty()) return plan
+    if (pending.isEmpty()) return plan to null
     val start = System.currentTimeMillis()
     val results = OnlineTranslator.translateAll(pending.map { it.value.sourceText }, to.code)
     val translations = MutableList<String?>(plan.blocks.size) { null }
-    pending.forEachIndexed { k, (index, _) -> translations[index] = results[k] }
+    pending.forEachIndexed { k, (index, _) -> translations[index] = results.translations[k] }
     val applied = translations.count { it != null }
+    // The language most of the actually translated text was detected as, for the UI
+    // to show next to "Auto".
+    val detected =
+      results.detectedSources
+        .filterIndexed { k, code -> code != null && results.translations[k] != null }
+        .groupingBy { it!! }
+        .eachCount()
+        .maxByOrNull { it.value }
+        ?.key
     Log.i(
       "TranslationCoordinator",
-      "online translation: $applied/${pending.size} blocks in ${System.currentTimeMillis() - start}ms",
+      "online translation: $applied/${pending.size} blocks in ${System.currentTimeMillis() - start}ms, source=$detected",
     )
-    if (applied == 0) return plan
-    return ocrImage.applyTranslations(plan, translations)
+    if (applied == 0) return plan to null
+    return ocrImage.applyTranslations(plan, translations) to detected
   }
 
   /**
@@ -740,6 +754,9 @@ data class ProcessedImageResult(
   val translatedWords: List<uniffi.translator_core.PositionedWord>,
   // Rust-side owner of the source pixels; reused for a language switch without re-OCR/copy.
   val ocrImage: uniffi.bindings.OcrImage? = null,
+  // Source language the online translator detected for the text it translated
+  // (service code, e.g. "tr"); null when nothing was translated online.
+  val detectedSourceCode: String? = null,
 )
 
 /** Recognized source words from an OCR-only pass ([TranslationCoordinator.ocrWordsOnly]). */
