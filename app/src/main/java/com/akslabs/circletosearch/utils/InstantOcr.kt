@@ -301,6 +301,44 @@ internal object InstantOcrStore {
         return detectionForCrop(bitmap, offsetX, offsetY, cropWidth, cropHeight)
     }
 
+    /**
+     * The scan's detected text regions for [bitmap], moved into a crop of it, as soon
+     * as detection has produced them (waiting up to [timeoutMs]). Lets a translate that
+     * is waiting on the scan show the scan animation over the text instead of a still
+     * screen. Null when there is no matching scan or it ended without regions.
+     */
+    suspend fun awaitRegionsForCrop(
+        bitmap: Bitmap,
+        offsetX: Int,
+        offsetY: Int,
+        cropWidth: Int,
+        cropHeight: Int,
+        timeoutMs: Long = SCAN_WAIT_TIMEOUT_MS,
+    ): DetectedRegions? {
+        val state = stateFor(bitmap) ?: return null
+        val regions = withTimeoutOrNull(timeoutMs) {
+            var r = state.regions
+            while (r == null && !state.done) {
+                kotlinx.coroutines.delay(REGIONS_POLL_MS)
+                r = state.regions
+            }
+            r
+        } ?: return null
+        if (offsetX == 0 && offsetY == 0 &&
+            cropWidth == regions.imageWidth && cropHeight == regions.imageHeight
+        ) {
+            return regions
+        }
+        val boxes = regions.boxes.mapNotNull { b ->
+            val cx = b.cx - offsetX
+            val cy = b.cy - offsetY
+            if (cx < 0f || cy < 0f || cx > cropWidth || cy > cropHeight) null
+            else b.copy(cx = cx, cy = cy)
+        }
+        return DetectedRegions(cropWidth, cropHeight, boxes)
+    }
+
+    private const val REGIONS_POLL_MS = 100L
     private const val SCAN_WAIT_TIMEOUT_MS = 60_000L
 
     /**

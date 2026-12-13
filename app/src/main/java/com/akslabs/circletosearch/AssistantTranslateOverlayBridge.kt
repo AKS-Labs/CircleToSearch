@@ -448,6 +448,14 @@ class AssistantTranslateOverlayBridge(
     capturedRegion = region
     capturedScanning = true
     serviceScope.launch {
+      // While the capture-time scan is still running, show its detected text regions
+      // with the scan animation, so the screen doesn't look frozen while waiting.
+      val regionsJob =
+        launch {
+          InstantOcrStore
+            .awaitRegionsForCrop(screenshot, region.left, region.top, cropped.width, cropped.height)
+            ?.let { if (surfaceState.regions.value == null) surfaceState.regions.value = it }
+        }
       try {
         // Reuse detection from the capture-time instant scan when [screenshot]
         // is that scan's bitmap: the store shifts the boxes into this region's
@@ -470,6 +478,7 @@ class AssistantTranslateOverlayBridge(
           cachedScan = InstantOcrStore.awaitCachedOcr(screenshot),
         )
       } finally {
+        regionsJob.cancel()
         capturedScanning = false
       }
     }
