@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
 use image::{DynamicImage, GenericImageView, GrayImage, Rgb, RgbImage, imageops::FilterType};
@@ -223,7 +223,13 @@ impl PpocrRect {
 }
 
 pub struct PpocrDetector {
-    session: MnnSession,
+    // Loaded lazily and, for still images, dropped after each run (see
+    // `release_after`): MNN keeps the activation buffers for the last input shape
+    // inside the session (~340 MB measured for a 989x1979 input), and there is
+    // no API to free them other than dropping the session.
+    session: Mutex<Option<MnnSession>>,
+    model_path: PathBuf,
+    intra_threads: usize,
     // Model-input px per probability-map px. 1.0 for heads that emit at
     // full input resolution; 2/4 for the folded low-res heads.
     output_stride: f32,
@@ -236,7 +242,13 @@ pub struct PpocrInkModel {
     // One session per rayon worker so buckets run in parallel without contention (each
     // worker indexes its own session). High-memory load dequantizes int8 weights up front
     // so the conv-only matte uses the fast Winograd/Strassen paths, not per-tile dequant.
-    sessions: Vec<Mutex<MnnSession>>,
+    //
+    // Sessions are loaded on first use and can be dropped with `release` (the still-image
+    // path does so after each run): every session keeps activation buffers sized for the
+    // largest strip batch it has seen, so a warm pool holds memory between runs.
+    sessions: RwLock<Vec<Mutex<MnnSession>>>,
+    model_path: PathBuf,
+    session_count: usize,
 }
 
 impl PpocrInkModel {
@@ -250,12 +262,35 @@ impl PpocrInkModel {
         // runs the all-3x3 UNet through MNN's Winograd path — measured ~2x faster on
         // device than full-int8 + sdot GEMM (Winograd wins for these small 3x3 convs).
         // One session per rayon worker, 1 intra-thread each (intra>1 hurts tiny convs).
-        let n = rayon::current_num_threads().clamp(1, 8);
-        let mut sessions = Vec::with_capacity(n);
-        for _ in 0..n {
-            sessions.push(Mutex::new(MnnSession::load_conv(model_path, 1)?));
+        let mut n = rayon::current_num_threads().clamp(1, 8);
+        if crate::lowmem::low_ram_device() {
+            n = n.min(crate::lowmem::LOW_RAM_INK_SESSIONS);
         }
-        Ok(Self { sessions })
+        let model = Self {
+            sessions: RwLock::new(Vec::new()),
+            model_path: model_path.to_path_buf(),
+            session_count: n,
+        };
+        // Load once up front so a broken model still fails at engine load, as before.
+        model.ensure_loaded()?;
+        Ok(model)
+    }
+
+    fn ensure_loaded(&self) -> Result<(), TranslatorError> {
+        let mut sessions = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        if sessions.is_empty() {
+            for _ in 0..self.session_count {
+                sessions.push(Mutex::new(MnnSession::load_conv(&self.model_path, 1)?));
+            }
+        }
+        Ok(())
+    }
+
+    fn release(&self) {
+        self.sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 }
 
@@ -545,6 +580,15 @@ impl PpocrEngine {
         self.ink.is_some()
     }
 
+    /// Drops the ink-matte sessions and their activation buffers; the next ink call
+    /// reloads them. For one-shot still images, where keeping the pool warm only holds
+    /// memory through the rest of the pipeline.
+    pub fn release_ink_sessions(&self) {
+        if let Some(ink) = &self.ink {
+            ink.release();
+        }
+    }
+
     /// Per-box ink matte, 1:1 with `boxes`. `None` for a box when no ink model is loaded
     /// or it has a degenerate oriented box. Run after detection — this is the same "keep it
     /// per detection" pattern as the heatmap / contour / tight-box outputs. The mask is at
@@ -647,6 +691,14 @@ impl PpocrEngine {
         let Some(ink) = &self.ink else {
             return strips.iter().map(|_| None).collect();
         };
+        if let Err(e) = ink.ensure_loaded() {
+            log::warn!("ppocr ink: failed to load sessions: {e}");
+            return strips.iter().map(|_| None).collect();
+        }
+        let ink_sessions = ink.sessions.read().unwrap_or_else(|e| e.into_inner());
+        if ink_sessions.is_empty() {
+            return strips.iter().map(|_| None).collect();
+        }
         let h = PpocrInkModel::HEIGHT;
         let prepared: Vec<(usize, &RgbImage, Option<&Vec<(f32, f32)>>)> = strips
             .iter()
@@ -688,8 +740,8 @@ impl PpocrEngine {
                         input[base + 2 * plane + idx] = px[chan[2]] as f32 / 255.0;
                     }
                 }
-                let slot = rayon::current_thread_index().unwrap_or(0) % ink.sessions.len();
-                let run = ink.sessions[slot]
+                let slot = rayon::current_thread_index().unwrap_or(0) % ink_sessions.len();
+                let run = ink_sessions[slot]
                     .lock()
                     .expect("ink session poisoned")
                     .run(&input, &[nb, 3, h as usize, bw as usize]);
@@ -815,7 +867,7 @@ impl PpocrEngine {
             log::info!(
                 "ppocr ink: {} strips in {n_batches} batches, {} sessions — pre={:.1}ms infer={:.1}ms",
                 prepared.len(),
-                ink.sessions.len(),
+                ink_sessions.len(),
                 pre_us as f32 / 1000.0,
                 inf_us as f32 / 1000.0,
             );
@@ -898,17 +950,23 @@ impl PpocrEngine {
         image: &DynamicImage,
         profile: PpocrProfile,
     ) -> Result<Vec<translator_core::ocr::DetectedTextBox>, TranslatorError> {
-        self.detect_only_image_with_thresholds(image, profile.thresholds())
+        // Still images are one-shot, so their detector buffers are freed right
+        // away; live frames reuse the warm session every frame.
+        let release_after = matches!(profile, PpocrProfile::Still);
+        self.detect_only_image_with_thresholds(image, profile.thresholds(), release_after)
     }
 
     fn detect_only_image_with_thresholds(
         &self,
         image: &DynamicImage,
         thresholds: PpocrThresholds,
+        release_after: bool,
     ) -> Result<Vec<translator_core::ocr::DetectedTextBox>, TranslatorError> {
         let width = image.width();
         let height = image.height();
-        let boxes = self.detector.detect_with_thresholds(image, thresholds)?;
+        let boxes = self
+            .detector
+            .detect_with_thresholds(image, thresholds, release_after)?;
 
         // Per-box tilt is measured first, then reconciled against a frame-level consensus angle
         // field. A single contour can't tell a genuine baseline lean from content asymmetry
@@ -1846,9 +1904,30 @@ impl PpocrDetector {
         }
         let output_stride = 64.0 / out_shape[out_shape.len() - 1] as f32;
         Ok(Self {
-            session,
+            session: Mutex::new(Some(session)),
+            model_path: model_path.to_path_buf(),
+            intra_threads,
             output_stride,
         })
+    }
+
+    /// Runs `f` with the detector session, loading it first if it was released.
+    /// With `release_after`, the session (and its input-sized buffers) is dropped
+    /// afterwards; reloading costs one model load on the next call.
+    fn with_session<R>(
+        &self,
+        release_after: bool,
+        f: impl FnOnce(&MnnSession) -> Result<R, TranslatorError>,
+    ) -> Result<R, TranslatorError> {
+        let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(MnnSession::load(&self.model_path, self.intra_threads)?);
+        }
+        let result = f(guard.as_ref().expect("detector session just loaded"));
+        if release_after {
+            *guard = None;
+        }
+        result
     }
 
     /// How far the binarised text band shrinks per side (in model-input px)
@@ -1863,6 +1942,7 @@ impl PpocrDetector {
         &self,
         image: &DynamicImage,
         thresholds: PpocrThresholds,
+        release_after: bool,
     ) -> Result<Vec<DetBox>, TranslatorError> {
         let (orig_w, orig_h) = image.dimensions();
         let t_pre = Instant::now();
@@ -1876,9 +1956,9 @@ impl PpocrDetector {
         let pre_ms = t_pre.elapsed().as_secs_f32() * 1000.0;
 
         let t_infer = Instant::now();
-        let (mask, out_shape) = self
-            .session
-            .run(&tensor_buf, &[1, 3, scaled_h as usize, scaled_w as usize])?;
+        let (mask, out_shape) = self.with_session(release_after, |session| {
+            session.run(&tensor_buf, &[1, 3, scaled_h as usize, scaled_w as usize])
+        })?;
         let infer_ms = t_infer.elapsed().as_secs_f32() * 1000.0;
 
         if out_shape.len() < 4 {
@@ -1973,9 +2053,9 @@ impl PpocrDetector {
         let scaled_w = content_w.div_ceil(32) * 32;
         let scaled_h = content_h.div_ceil(32) * 32;
         let tensor_buf = preprocess_for_det(&scaled, scaled_w, scaled_h);
-        let (mask, out_shape) = self
-            .session
-            .run(&tensor_buf, &[1, 3, scaled_h as usize, scaled_w as usize])?;
+        let (mask, out_shape) = self.with_session(false, |session| {
+            session.run(&tensor_buf, &[1, 3, scaled_h as usize, scaled_w as usize])
+        })?;
         if out_shape.len() < 4 {
             return Err(TranslatorError::new(
                 TranslatorErrorKind::Internal,
@@ -2510,13 +2590,17 @@ struct SplitCrop {
 
 impl PpocrRecognizer {
     fn load(model_path: &Path, keys_path: &Path) -> Result<Self, TranslatorError> {
-        let mut sessions = Vec::with_capacity(REC_PARALLELISM);
-        for _ in 0..REC_PARALLELISM {
+        // Kept at full parallelism on low-RAM devices too: with 2 sessions,
+        // recognition took ~7 s of a ~11.5 s scan on a Snapdragon 835, while 2 extra
+        // sessions cost tens of MB (measured on x86; not measured on that phone).
+        let n = REC_PARALLELISM;
+        let mut sessions = Vec::with_capacity(n);
+        for _ in 0..n {
             sessions.push(Mutex::new(MnnSession::load(model_path, 1)?));
         }
         let charset = load_charset(keys_path)?;
         let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(REC_PARALLELISM)
+            .num_threads(n)
             .thread_name(|i| format!("ppocr-rec-{i}"))
             .build()
             .map_err(|e| {

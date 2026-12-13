@@ -30,7 +30,10 @@ pub fn build_still_image(
     height: u32,
     max_image_size: u32,
 ) -> Result<StillImage, TranslatorError> {
-    let det_max_pixels = saturating_square(max_image_size);
+    let mut det_max_pixels = saturating_square(max_image_size);
+    if crate::lowmem::low_ram_device() {
+        det_max_pixels = det_max_pixels.min(crate::lowmem::LOW_RAM_DET_MAX_PIXELS);
+    }
     StillImage::build_still_rgb(rgba_bytes, width, height, det_max_pixels)
         .map_err(|e| TranslatorError::ocr(format!("ppocr build still image failed: {e}")))
 }
@@ -204,6 +207,9 @@ pub fn translate_image_rgba_ppocr_in_snapshot(
     let (ink_strips, ink_rgba) = if ppocr.has_ink() {
         let ink_strips =
             ppocr.ink_strips_from(&strips, InkChannelOrder::Bgr, (dewarp_ms * 1000.0) as u128);
+        // Still images are one-shot: free the ink sessions' activation buffers now
+        // instead of keeping them resident through grouping, translation and render.
+        ppocr.release_ink_sessions();
         let t_ink_copy = std::time::Instant::now();
         let rgba = image::RgbaImage::from_raw(width, height, rgba_bytes.to_vec())
             .expect("rgba image from caller-owned bytes");
@@ -1321,6 +1327,28 @@ fn translate_from_sources(
         }
     }
     Ok((translated_blocks, target_styles))
+}
+
+/// Replaces block translations with text produced outside the on-device engine (e.g. an
+/// online translator used when no offline model covers the pair). `translations` is 1:1
+/// with `overlay.blocks`; `None` keeps a block as it is. Per-word styles can't be remapped
+/// without an alignment, so a replaced block gets one plain span over its new text.
+pub fn apply_external_translations(
+    overlay: &mut PreparedImageOverlay,
+    translations: &[Option<String>],
+) {
+    for (block, translation) in overlay.blocks.iter_mut().zip(translations) {
+        if let Some(text) = translation {
+            block.style_spans = translator_core::ocr::style_spans_from_styles(text.len(), &[]);
+            block.translated_text = text.clone();
+        }
+    }
+    overlay.translated_text = overlay
+        .blocks
+        .iter()
+        .map(|b| b.translated_text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
 }
 
 /// Re-translate a cached overlay to a new language in place, re-remapping the styles. Recovers each

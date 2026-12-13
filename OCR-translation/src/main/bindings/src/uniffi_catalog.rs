@@ -369,6 +369,20 @@ impl OcrImage {
         Ok(overlay)
     }
 
+    /// Returns `plan` with the given block translations swapped in (1:1 with
+    /// `plan.blocks`, `None` = keep). Used for online translation of blocks the
+    /// on-device engine left untranslated.
+    #[cfg(feature = "ppocr")]
+    fn apply_translations(
+        &self,
+        plan: translator::PreparedImageOverlay,
+        translations: Vec<Option<String>>,
+    ) -> translator::PreparedImageOverlay {
+        let mut plan = plan;
+        translator::ocr_runtime::apply_external_translations(&mut plan, &translations);
+        plan
+    }
+
     #[cfg(feature = "image-render")]
     fn render_into(
         &self,
@@ -828,6 +842,14 @@ impl CatalogHandle {
                 reason: "OCR feature disabled".to_string(),
             })
         }
+    }
+
+    /// Frees the process-wide warm OCR engine (detector, recognizers, ink pool and
+    /// their MNN buffers). Call when no OCR is expected soon, e.g. when an overlay
+    /// closes or on memory pressure; the next OCR call rebuilds it.
+    fn release_ocr_engine(&self) {
+        #[cfg(feature = "ppocr")]
+        self.session.release_ocr_engine();
     }
 
     fn detect_image_boxes(

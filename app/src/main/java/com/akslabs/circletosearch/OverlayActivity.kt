@@ -114,6 +114,7 @@ class OverlayActivity : ComponentActivity() {
                         onClose = {
                             BitmapRepository.clear()
                             com.akslabs.circletosearch.utils.InstantOcrStore.clear()
+                            com.akslabs.circletosearch.utils.InstantOcrStore.releaseEngine(this@OverlayActivity)
                             killWhenHidden = true
                             // Kill only the overlay: park this task behind the
                             // app in use (instant reveal, no launch animation),
@@ -228,7 +229,17 @@ class OverlayActivity : ComponentActivity() {
         if (isFinishing) {
              com.akslabs.circletosearch.data.BitmapRepository.clear()
              com.akslabs.circletosearch.utils.InstantOcrStore.clear()
+             com.akslabs.circletosearch.utils.InstantOcrStore.releaseEngine(this)
              com.akslabs.circletosearch.utils.StorageUtils.clearAppCache(this)
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // The system is short on memory: drop the OCR engine rather than wait for
+        // lmkd to kill the whole process (and the launcher with it).
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            com.akslabs.circletosearch.utils.InstantOcrStore.releaseEngine(this)
         }
     }
 

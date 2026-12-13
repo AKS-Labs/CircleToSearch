@@ -400,6 +400,12 @@ class OverlayUI(
     )
   }
 
+  /** Shows the auto-detected source language in the toolbar ("✨ Turkish"), until
+   *  the next [updateToolbarState] resets it. */
+  fun showDetectedSource(name: String) {
+    sourceLabelView?.text = "✨ $name"
+  }
+
   fun showDotsMenu() {
     menuManager.showDotsMenu(
       listOf(
@@ -624,8 +630,18 @@ class OverlayUI(
     if (scanHost != null) return
     val host = WindowComposeHost(serviceContext)
     host.setContent {
-      state.regions.value?.let {
-        ScanAnimationOverlay(regions = it, modifier = Modifier.fillMaxSize())
+      val regions = state.regions.value
+      if (regions != null) {
+        ScanAnimationOverlay(regions = regions, modifier = Modifier.fillMaxSize())
+      } else {
+        // Text regions aren't known yet (detection still running): show a plain
+        // progress indicator so the screen doesn't look frozen.
+        androidx.compose.foundation.layout.Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+          androidx.compose.material3.CircularProgressIndicator()
+        }
       }
     }
     if (container != null) {

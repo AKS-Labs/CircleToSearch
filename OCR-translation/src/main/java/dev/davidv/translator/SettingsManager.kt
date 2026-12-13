@@ -131,6 +131,8 @@ class SettingsManager(
       prefs.getBoolean("translate_pdf_images", defaults.translatePdfImages)
     val liveCameraOverlayEnabled =
       prefs.getBoolean("live_camera_overlay_enabled", defaults.liveCameraOverlayEnabled)
+    val onlineTranslationFallback =
+      prefs.getBoolean("online_translation_fallback", defaults.onlineTranslationFallback)
     val registerAsBrowser =
       prefs.getBoolean("register_as_browser", defaults.registerAsBrowser)
     val multiTargetEnabled =
@@ -191,6 +193,7 @@ class SettingsManager(
       httpServerEnabled = httpServerEnabled,
       httpServerPort = httpServerPort,
       httpServerBindMode = httpServerBindMode,
+      onlineTranslationFallback = onlineTranslationFallback,
     )
   }
 
@@ -298,6 +301,10 @@ class SettingsManager(
       if (newSettings.liveCameraOverlayEnabled != currentSettings.liveCameraOverlayEnabled) {
         putBoolean("live_camera_overlay_enabled", newSettings.liveCameraOverlayEnabled)
         modifiedSettings.add("live_camera_overlay_enabled")
+      }
+      if (newSettings.onlineTranslationFallback != currentSettings.onlineTranslationFallback) {
+        putBoolean("online_translation_fallback", newSettings.onlineTranslationFallback)
+        modifiedSettings.add("online_translation_fallback")
       }
       if (newSettings.registerAsBrowser != currentSettings.registerAsBrowser) {
         putBoolean("register_as_browser", newSettings.registerAsBrowser)

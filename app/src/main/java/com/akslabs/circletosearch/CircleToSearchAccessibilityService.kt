@@ -1205,12 +1205,19 @@ class CircleToSearchAccessibilityService : AccessibilityService() {
                             val ocrScanState = InstantOcrStore.beginScan(copy)
                             instantScanJob?.cancel()
                             instantScanJob = instantOcrScope.launch {
-                                val output = InstantOcrScanner.scan(
-                                    applicationContext,
-                                    copy,
-                                ) { ocrScanState.regions = it }
-                                ocrScanState.words = output?.words
-                                ocrScanState.done = true
+                                try {
+                                    val output = InstantOcrScanner.scan(
+                                        applicationContext,
+                                        copy,
+                                    ) { ocrScanState.regions = it }
+                                    // Detection must be stored too: the translate path
+                                    // reuses it through InstantOcrStore.detectionForCrop.
+                                    output?.let { ocrScanState.attach(it) }
+                                } finally {
+                                    // Also on cancel, so a translate waiting on this
+                                    // scan never hangs.
+                                    ocrScanState.finish()
+                                }
                             }
                             // Launch Overlay Immediately
                             launchOverlay(searchModeOverride)

@@ -475,25 +475,59 @@ class TranslatorOverlayBridge(
     capturedRegion = region
     capturedScanning = true
     serviceScope.launch {
+      // While the capture-time scan is still running, show its detected text regions
+      // with the scan animation, so the screen doesn't look frozen while waiting.
+      val regionsJob =
+        launch {
+          InstantOcrStore
+            .awaitRegionsForCrop(screenshot, region.left, region.top, cropped.width, cropped.height)
+            ?.let { if (surfaceState.regions.value == null) surfaceState.regions.value = it }
+        }
       try {
         // Reuse detection from the capture-time instant scan when [screenshot]
         // is that scan's bitmap: the store shifts the boxes into this region's
         // crop coordinates. A different bitmap (select-mode sub-crop, fresh
         // re-capture) has no matching scan and detects fresh, as before.
+        // If that scan is still running, wait for it rather than starting a
+        // second full OCR in parallel (that doubled peak memory).
         translateRegionBitmap(
           cropped,
           region,
-          precomputedDetection = InstantOcrStore.detectionForCrop(
+          precomputedDetection = InstantOcrStore.awaitDetectionForCrop(
             screenshot,
             region.left,
             region.top,
             region.width(),
             region.height(),
           ),
+          // Waited for above, so this is ready: the scan's full OCR result,
+          // rendered directly instead of OCR-ing the same screen again.
+          cachedScan = InstantOcrStore.awaitCachedOcr(screenshot),
         )
       } finally {
+        regionsJob.cancel()
         capturedScanning = false
       }
+    }
+  }
+
+  /** With "Auto" source, shows which language the text was detected as (e.g.
+   *  "✨ Turkish"); otherwise, or when nothing was detected, the normal label. */
+  private fun showDetectedSource(code: String?) {
+    val name =
+      code
+        ?.takeIf { isAutoSource && forcedSourceLanguage == null }
+        ?.let { c ->
+          (langStateManager.languageByCode(c) ?: langStateManager.languageByCode(c.substringBefore('-')))
+            ?.shortDisplayName
+            ?: java.util.Locale.forLanguageTag(c).getDisplayLanguage(java.util.Locale.ENGLISH)
+              .takeIf { it.isNotBlank() && it != c }
+              ?.replaceFirstChar { it.uppercase() }
+        }
+    if (name != null) {
+      ui.showDetectedSource(name)
+    } else {
+      ui.updateToolbarState(forcedSourceLanguage, forcedTargetLanguage, currentReadingOrderFor(forcedSourceLanguage), isAutoSource)
     }
   }
 
@@ -551,6 +585,7 @@ class TranslatorOverlayBridge(
     bitmap: Bitmap,
     region: Rect,
     precomputedDetection: List<uniffi.translator_core.DetectedTextBox>? = null,
+    cachedScan: com.akslabs.circletosearch.utils.CachedOcr? = null,
   ) {
     val session = overlaySession
     val coordinator = translationCoordinator ?: return
@@ -559,8 +594,26 @@ class TranslatorOverlayBridge(
     val ocrSourceLang = sourceLang ?: targetLang
 
     var ocrUnavailable = false
+    // The scan's plan is reusable only if it was built the way this translate would
+    // build it: automatic source, default reading order, same target language.
+    val scanResult =
+      cachedScan
+        ?.takeIf {
+          it.autoSource && isAutoSource && currentReadingOrderFor(sourceLang) == null &&
+            it.targetCode == targetLang.code
+        }?.let { scan ->
+          coordinator.translateFromScan(
+            scan.ocrImage,
+            scan.plan,
+            targetLang,
+            region.left.coerceAtLeast(0),
+            region.top.coerceAtLeast(0),
+            bitmap.width,
+            bitmap.height,
+          )
+        }
     val result =
-      withContext(Dispatchers.IO) {
+      scanResult ?: withContext(Dispatchers.IO) {
         coordinator.translateImageWithOverlay(
           ocrSourceLang,
           targetLang,
@@ -595,6 +648,7 @@ class TranslatorOverlayBridge(
         translatedWords = result.translatedWords,
       )
     lastResult = TranslatedScreen(original = bitmap, translated = result.correctedBitmap, words = words, region = region)
+    showDetectedSource(result.detectedSourceCode)
     showingOriginal = false
     ui.setFlipActive(false)
     if (selectMode) {

@@ -518,6 +518,12 @@ impl TranslatorSession {
         })
     }
 
+    /// Drops the shared warm OCR engine; see [`OcrEngine::release`].
+    #[cfg(feature = "ppocr")]
+    pub fn release_ocr_engine(&self) {
+        self.ocr.release();
+    }
+
     /// Detect-only pass over a still RGBA image: returns the text boxes without recognizing or
     /// translating them, for the UI to pill + animate. Feed the result back into
     /// `translate_image_rgba` (as `detection`) so the detector runs only once.

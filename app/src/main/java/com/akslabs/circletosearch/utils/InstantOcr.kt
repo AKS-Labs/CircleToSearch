@@ -26,6 +26,8 @@ import com.akslabs.circletosearch.R
 import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.ui.components.DetectedRegions
 import dev.davidv.translator.ui.components.ImageWordSelection
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A completed instant-OCR scan over a screenshot. [detection] carries the
  *  full-resolution detector boxes (screenshot coordinates) so a later
@@ -34,7 +36,25 @@ internal data class InstantOcrScan(
     val words: ImageWordSelection,
     val regions: DetectedRegions?,
     val detection: List<uniffi.translator_core.DetectedTextBox>,
+    /** The scan's full OCR result, kept so translating this capture can render
+     *  from it instead of OCR-ing the screen a second time. Owned by whoever
+     *  stores it in [InstantOcrStore]; must be closed. */
+    val cached: CachedOcr? = null,
 )
+
+/** A scan's OCR plan plus the Rust-side image it was built from. */
+internal class CachedOcr(
+    val plan: uniffi.translator_core.PreparedImageOverlay,
+    val ocrImage: uniffi.bindings.OcrImage,
+    /** Target language the plan was built for. */
+    val targetCode: String,
+    /** True when the scan ran with automatic source detection. */
+    val autoSource: Boolean,
+) {
+    fun close() {
+        runCatching { ocrImage.close() }
+    }
+}
 
 internal object InstantOcrScanner {
 
@@ -80,6 +100,7 @@ internal object InstantOcrScanner {
             bitmap = bmp,
             to = target,
             sourceSelection = sourceSelection,
+            keepOcr = true,
             onDetectedRegions = { boxes, w, h ->
                 val regions = DetectedRegions(w, h, boxes)
                 latestRegions = regions
@@ -113,6 +134,16 @@ internal object InstantOcrScanner {
             ),
             regions = latestRegions,
             detection = result.detection,
+            cached = result.plan?.let { plan ->
+                result.ocrImage?.let { image ->
+                    CachedOcr(
+                        plan = plan,
+                        ocrImage = image,
+                        targetCode = target.code,
+                        autoSource = sourceSelection is uniffi.translator_core.OcrSourceSelection.Auto,
+                    )
+                }
+            },
         )
     }
 }
@@ -143,6 +174,44 @@ internal object InstantOcrStore {
         /** True once the scan finished — [words] null means it failed (the
          *  scanner already showed the toast). */
         @Volatile var done: Boolean = false
+
+        private val finished = CompletableDeferred<Unit>()
+
+        /** Marks the scan finished (successfully, failed or cancelled) and wakes
+         *  everyone waiting in [awaitDone]. */
+        fun finish() {
+            done = true
+            finished.complete(Unit)
+        }
+
+        /** Suspends until [finish] is called. */
+        suspend fun awaitDone() {
+            finished.await()
+        }
+
+        @Volatile internal var cached: CachedOcr? = null
+            private set
+
+        /** Stores the scan's results. The cached OCR is kept only while this is
+         *  still the current scan; otherwise it is closed straight away. */
+        fun attach(output: InstantOcrScan) {
+            detection = output.detection
+            words = output.words
+            val c = output.cached ?: return
+            synchronized(InstantOcrStore) {
+                if (InstantOcrStore.current === this) {
+                    cached?.close()
+                    cached = c
+                } else {
+                    c.close()
+                }
+            }
+        }
+
+        internal fun releaseCached() {
+            cached?.close()
+            cached = null
+        }
     }
 
     @Volatile private var current: ScanState? = null
@@ -152,7 +221,10 @@ internal object InstantOcrStore {
     /** Marks [bitmap] as the capture being scanned; the previous state is dropped. */
     fun beginScan(bitmap: Bitmap): ScanState {
         val state = ScanState(bitmap, generation)
-        current = state
+        synchronized(this) {
+            current?.releaseCached()
+            current = state
+        }
         return state
     }
 
@@ -171,9 +243,103 @@ internal object InstantOcrStore {
     fun stateFor(bitmap: Bitmap): ScanState? =
         current?.takeIf { it.bitmap === bitmap && it.langGeneration == generation }
 
-    fun clear() {
-        current = null
+    /**
+     * Frees the warm OCR engine once the overlay no longer needs it, so the
+     * process drops back to its idle footprint instead of keeping the detector,
+     * recognizers and their buffers resident between invocations. Waits for any
+     * OCR still running; the next OCR rebuilds the engine.
+     */
+    fun releaseEngine(context: Context) {
+        val app = context.applicationContext as? TranslatorApplication ?: return
+        runCatching { app.translationCoordinator.releaseOcrEngine() }
     }
+
+    fun clear() {
+        synchronized(this) {
+            current?.releaseCached()
+            current = null
+        }
+    }
+
+    /**
+     * The capture-time scan's full OCR result for [bitmap], waiting (up to
+     * [timeoutMs]) if the scan is still running. Null when there is no matching
+     * scan, it failed, or it kept no result.
+     */
+    suspend fun awaitCachedOcr(
+        bitmap: Bitmap,
+        timeoutMs: Long = SCAN_WAIT_TIMEOUT_MS,
+    ): CachedOcr? {
+        val state = stateFor(bitmap) ?: return null
+        if (!state.done) {
+            withTimeoutOrNull(timeoutMs) { state.awaitDone() }
+        }
+        return stateFor(bitmap)?.cached
+    }
+
+    /**
+     * Like [detectionForCrop], but if the capture-time scan for [bitmap] is still
+     * running, waits for it (up to [timeoutMs]) instead of returning null.
+     *
+     * Without the wait, a translate started while the scan was still running
+     * re-ran the whole OCR (detector + recognizers + ink) in parallel with it;
+     * on slow devices the two runs together exhausted RAM and lmkd killed the
+     * app. Waiting lets the translate reuse the scan's detector boxes.
+     */
+    suspend fun awaitDetectionForCrop(
+        bitmap: Bitmap,
+        offsetX: Int,
+        offsetY: Int,
+        cropWidth: Int,
+        cropHeight: Int,
+        timeoutMs: Long = SCAN_WAIT_TIMEOUT_MS,
+    ): List<uniffi.translator_core.DetectedTextBox>? {
+        val state = stateFor(bitmap) ?: return null
+        if (!state.done) {
+            withTimeoutOrNull(timeoutMs) { state.awaitDone() }
+        }
+        return detectionForCrop(bitmap, offsetX, offsetY, cropWidth, cropHeight)
+    }
+
+    /**
+     * The scan's detected text regions for [bitmap], moved into a crop of it, as soon
+     * as detection has produced them (waiting up to [timeoutMs]). Lets a translate that
+     * is waiting on the scan show the scan animation over the text instead of a still
+     * screen. Null when there is no matching scan or it ended without regions.
+     */
+    suspend fun awaitRegionsForCrop(
+        bitmap: Bitmap,
+        offsetX: Int,
+        offsetY: Int,
+        cropWidth: Int,
+        cropHeight: Int,
+        timeoutMs: Long = SCAN_WAIT_TIMEOUT_MS,
+    ): DetectedRegions? {
+        val state = stateFor(bitmap) ?: return null
+        val regions = withTimeoutOrNull(timeoutMs) {
+            var r = state.regions
+            while (r == null && !state.done) {
+                kotlinx.coroutines.delay(REGIONS_POLL_MS)
+                r = state.regions
+            }
+            r
+        } ?: return null
+        if (offsetX == 0 && offsetY == 0 &&
+            cropWidth == regions.imageWidth && cropHeight == regions.imageHeight
+        ) {
+            return regions
+        }
+        val boxes = regions.boxes.mapNotNull { b ->
+            val cx = b.cx - offsetX
+            val cy = b.cy - offsetY
+            if (cx < 0f || cy < 0f || cx > cropWidth || cy > cropHeight) null
+            else b.copy(cx = cx, cy = cy)
+        }
+        return DetectedRegions(cropWidth, cropHeight, boxes)
+    }
+
+    private const val REGIONS_POLL_MS = 100L
+    private const val SCAN_WAIT_TIMEOUT_MS = 60_000L
 
     /**
      * Detection boxes for [bitmap], shifted by ([offsetX], [offsetY]) into a
@@ -192,6 +358,9 @@ internal object InstantOcrStore {
     ): List<uniffi.translator_core.DetectedTextBox>? {
         val state = stateFor(bitmap) ?: return null
         if (state.words == null) return null
+        // An empty box list would make the translate run recognition over nothing;
+        // let it detect fresh instead.
+        if (state.detection.isEmpty()) return null
         if (offsetX == 0 && offsetY == 0 &&
             cropWidth == bitmap.width && cropHeight == bitmap.height
         ) {
@@ -228,6 +397,6 @@ internal object InstantOcrStore {
                 ),
             )
         }
-        return remapped
+        return remapped.ifEmpty { null }
     }
 }

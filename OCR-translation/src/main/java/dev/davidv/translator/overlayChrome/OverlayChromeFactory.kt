@@ -277,6 +277,9 @@ object OverlayChromeFactory {
     sourceLabel.gravity = Gravity.CENTER
     sourceLabel.maxLines = 1
     sourceLabel.ellipsize = TextUtils.TruncateAt.END
+    // Shrink long names (e.g. "✨ Turkish") to fit their half of the chip instead of
+    // cutting them to "✨ Tu…".
+    sourceLabel.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
     sourceLabel.setOnClickListener { onSourceClick() }
     langRow.addView(sourceLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
@@ -297,6 +300,9 @@ object OverlayChromeFactory {
     targetLabel.gravity = Gravity.CENTER
     targetLabel.maxLines = 1
     targetLabel.ellipsize = TextUtils.TruncateAt.END
+    // Shrink long names (e.g. "✨ Turkish") to fit their half of the chip instead of
+    // cutting them to "✨ Tu…".
+    targetLabel.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
     targetLabel.setOnClickListener { onTargetClick() }
     langRow.addView(targetLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
