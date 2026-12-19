@@ -803,9 +803,14 @@ fun CircleToSearchScreen(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     //Slide-in animation
-    var isUIVisible by remember { mutableStateOf(false) }
+    var isUIVisibleTop by remember { mutableStateOf(false) }
+    var isUIVisibleBottom by remember { mutableStateOf(false) }
+    var isDrawing by remember { mutableStateOf(false) }
+
+
     LaunchedEffect(Unit) {
-        isUIVisible = true // Déclenche l'animation à l'ouverture
+        isUIVisibleTop = true// Déclenche l'animation à l'ouverture
+        isUIVisibleBottom = true
     }
 
     // Search Engines Order Logic
@@ -1362,7 +1367,6 @@ fun CircleToSearchScreen(
                 (offset - br).getDistance() < handleSize -> { isResizing = true; activeHandle = "br" }
                 else -> { isResizing = false; activeHandle = null }
             }
-
             if (isResizing) return
         }
 
@@ -1473,6 +1477,7 @@ fun CircleToSearchScreen(
                     }
                 }
             }
+            isDrawing = false
         }
     }
 
@@ -2670,7 +2675,7 @@ fun CircleToSearchScreen(
             // Sibling drawn AFTER the dim/tint layer, so overlay dimness can never
             // wash the border out — it stays at its own alpha regardless of dimAlpha.
             if (showGradientBorder && !isTranslatorMode) {
-                AnimatedNeonBorder(visible = isUIVisible, shape = deviceCornerShape)
+                AnimatedNeonBorder(visible = isUIVisibleTop, shape = deviceCornerShape)
             }
 
             // 3. Drawing Canvas (Interactive Layer)
@@ -2920,9 +2925,23 @@ fun CircleToSearchScreen(
                         .fillMaxSize()
                         .pointerInput(Unit) {
                             detectDragGestures(
-                                onDragStart = { beginCircleDrag(it) },
-                                onDrag = { change, _ -> moveCircleDrag(change) },
-                                onDragEnd = { endCircleDrag() },
+                                onDragStart = {
+                                    beginCircleDrag(it)
+                                    if (!isResizing) isDrawing = true
+                                },
+                                onDrag = { change, _ ->
+                                    moveCircleDrag(change)
+                                },
+                                onDragEnd = {
+                                    endCircleDrag()
+                                    isDrawing = false
+                                },
+                                onDragCancel = {
+                                    currentPathPoints.clear()
+                                    isResizing = false
+                                    activeHandle = null
+                                    isDrawing = false
+                                }
                             )
                         }
                 ) {
@@ -2972,7 +2991,7 @@ fun CircleToSearchScreen(
 
             // 4. Header (Top)
             androidx.compose.animation.AnimatedVisibility(
-                visible = isUIVisible && !isEntityExtractMode && !isTranslatorMode,
+                visible = isUIVisibleTop && !isEntityExtractMode && !isTranslatorMode,
                 enter = androidx.compose.animation.slideInVertically(
                     initialOffsetY = { -it }, // Commence au-dessus de l'écran (-100%)
                     animationSpec = tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing)
@@ -3168,6 +3187,13 @@ fun CircleToSearchScreen(
                                     showMenu = false
                                 }
                             )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {Text(String.format("Bottom (%s)", if (isUIVisibleBottom) "hide" else "show" ))},
+                                onClick = {
+                                    isUIVisibleBottom = !isUIVisibleBottom
+                                    showMenu = false
+                                }
+                            )
                         }
                     }
                     }
@@ -3240,7 +3266,7 @@ fun CircleToSearchScreen(
 
             // 5. Bottom Bar — Material 3 Expressive two-row card
             androidx.compose.animation.AnimatedVisibility(
-                visible = isUIVisible && !isEntityExtractMode && !isTranslatorMode && !wordSelected,
+                visible = isUIVisibleBottom && !isDrawing && !isEntityExtractMode && !isTranslatorMode && !wordSelected,
                 enter = slideInVertically(
                     initialOffsetY = { it }, // slides up from below
                     animationSpec = tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0f, 0f, 0.2f, 1f))
