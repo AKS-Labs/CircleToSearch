@@ -442,24 +442,37 @@ fun WordSelectionOverlay(
               var moved = false
               var anchored = false
               val downWord = wordAt(down.position)
+              val longPressMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+
+              fun anchorAt(word: Int) {
+                anchored = true
+                dragging = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                selStart = word
+                selEnd = word
+                recomputeRect()
+              }
               while (true) {
-                val event = awaitPointerEvent()
+                // A finger held still sends no events, so the long press is waited for with a timeout.
+                val held = downWord.takeIf { !anchored && !moved && longPressDrag }
+                val event =
+                  if (held != null) {
+                    val left = longPressMs - (android.os.SystemClock.uptimeMillis() - down.uptimeMillis)
+                    withTimeoutOrNull(left.coerceAtLeast(1L)) { awaitPointerEvent() }
+                  } else {
+                    awaitPointerEvent()
+                  }
+                if (event == null) {
+                  anchorAt(held!!)
+                  continue
+                }
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
-                if (!moved && (change.position - down.position).getDistance() > slop) moved = true
-                if (!anchored && longPressDrag && !moved &&
-                  downWord != null &&
-                  change.uptimeMillis - down.uptimeMillis >=
-                    android.view.ViewConfiguration.getLongPressTimeout()
-                ) {
-                  // Long-press anchor: select the word under the finger, take over the
-                  // gesture, and let the drag extend the selection.
-                  anchored = true
-                  dragging = true
-                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  selStart = downWord
-                  selEnd = downWord
-                  recomputeRect()
+                if (!moved && (change.position - down.position).getDistance() > slop) {
+                  moved = true
+                  // A drag that starts on a word selects from it at once; one that starts
+                  // off the text is still left to the container.
+                  if (longPressDrag && !anchored && downWord != null) anchorAt(downWord)
                 }
                 if (!anchored) continue
                 change.consume()

@@ -181,4 +181,6 @@ dependencies {
     implementation("androidx.webkit:webkit:1.9.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.google.zxing:core:3.5.4")
+    // the bundled Latin text model: instant words for text selection, on the phone
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }
