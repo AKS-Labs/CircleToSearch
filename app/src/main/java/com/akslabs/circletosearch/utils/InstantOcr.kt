@@ -78,7 +78,10 @@ internal object InstantOcrScanner {
         var latestRegions: DetectedRegions? = null
         val result = coordinator.ocrWordsOnly(
             bitmap = bmp,
-            to = target,
+            // Only the recognized words are used. With one OCR language picked, asking for that
+            // same language skips translating the whole screen just to throw it away.
+            to = checkedLanguages.singleOrNull()
+                ?.let { code -> app.languageCatalog?.languageByCode(code) } ?: target,
             sourceSelection = sourceSelection,
             onDetectedRegions = { boxes, w, h ->
                 val regions = DetectedRegions(w, h, boxes)
