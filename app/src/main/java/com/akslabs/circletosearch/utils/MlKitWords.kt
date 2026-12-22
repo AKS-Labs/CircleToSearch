@@ -53,25 +53,25 @@ internal object MlKitWords {
                     .addOnFailureListener { if (cont.isActive) cont.resume(null) }
             }.onFailure { if (cont.isActive) cont.resume(null) }
         } ?: return null
-        val words = ArrayList<PositionedWord>()
+        // TextGrab's clean-up: specks and icon glyphs are dropped, side-by-side lines share a row, words go in reading order
         var confidence = 0f
-        var line = 0
-        // blocks top to bottom (then left to right), so a selection dragged downwards stays contiguous
-        val blocks = text.textBlocks.sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
-        for (block in blocks) for (l in block.lines) {
-            for (element in l.elements) {
-                val box = element.boundingBox ?: continue
+        var count = 0
+        val lines = text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+            val kept = line.elements.mapNotNull { element ->
+                val box = element.boundingBox ?: return@mapNotNull null
+                val word = element.text.trim()
+                val conf = element.confidence.takeIf { it > 0f }
                 confidence += element.confidence
-                words.add(
-                    PositionedWord(
-                        element.text,
-                        OrientedRect(box.exactCenterX(), box.exactCenterY(), box.width().toFloat(), box.height().toFloat(), 0f),
-                        line.toUInt(),
-                    )
-                )
+                count++
+                if (ReadingOrder.isNoise(word, conf)) null
+                else (word to OrientedRect(box.exactCenterX(), box.exactCenterY(), box.width().toFloat(), box.height().toFloat(), 0f)) to (conf ?: 0.7f)
             }
-            line++
+            if (kept.isEmpty()) return@mapNotNull null
+            val mean = kept.sumOf { it.second.toDouble() }.toFloat() / kept.size
+            val words = kept.map { it.first }
+            if (ReadingOrder.isIconRow(words, mean)) null else RawLine(words, mean)
         }
-        return words.takeIf { it.isNotEmpty() && confidence / it.size >= 0.5f }
+        if (count == 0 || confidence / count < 0.5f) return null
+        return ReadingOrder.build(lines).takeIf { it.isNotEmpty() }
     }
 }
