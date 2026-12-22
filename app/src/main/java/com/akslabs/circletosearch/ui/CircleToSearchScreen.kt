@@ -3239,6 +3239,44 @@ fun CircleToSearchScreen(
             }
 
             // 5. Bottom Bar — Material 3 Expressive two-row card
+            // the bar can be dragged up so the words under it can be picked: it follows the finger's speed and settles
+            // at the bottom, the middle or the top, and starts at the bottom each time it opens
+            val barScreenH = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
+            val barTopGap = with(density) { 56.dp.toPx() }
+            var barH by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            val barRange = (barScreenH - barH - barTopGap).coerceAtLeast(0f)
+            val barStops = remember(barRange) { listOf(0f, -barRange / 2f, -barRange) }
+            val barY = remember { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(barRange) {
+                // every opening starts at the bottom (a middle stop kept from before left it in the middle of the screen)
+                if (barH > 0 && !barY.isRunning) barY.snapTo(barStops[0])
+            }
+            val barDrag = Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(0, barY.value.toInt()) }
+                .onSizeChanged { barH = it.height }
+                .pointerInput(barRange) {
+                    val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { vt.resetTracking() },
+                        onVerticalDrag = { ch, dy ->
+                            vt.addPosition(ch.uptimeMillis, ch.position)
+                            ch.consume()
+                            scope.launch { barY.snapTo((barY.value + dy).coerceIn(-barRange, 0f)) }
+                        },
+                        onDragEnd = {
+                            val v = vt.calculateVelocity().y
+                            val aim = barY.value + v * 0.2f
+                            val i = barStops.indices.minByOrNull { kotlin.math.abs(barStops[it] - aim) } ?: 0
+                            scope.launch {
+                                barY.animateTo(barStops[i], androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 260f), initialVelocity = v)
+                            }
+                        },
+                        onDragCancel = {
+                            val i = barStops.indices.minByOrNull { kotlin.math.abs(barStops[it] - barY.value) } ?: 0
+                            scope.launch { barY.animateTo(barStops[i]) }
+                        }
+                    )
+                }
             androidx.compose.animation.AnimatedVisibility(
                 visible = isUIVisible && !isEntityExtractMode && !isTranslatorMode && !wordSelected,
                 enter = slideInVertically(
@@ -3256,6 +3294,7 @@ fun CircleToSearchScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
+                        .then(barDrag)
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                     shape = RoundedCornerShape(28.dp),
