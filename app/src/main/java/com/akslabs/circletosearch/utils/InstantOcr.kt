@@ -49,6 +49,20 @@ internal object InstantOcrScanner {
         bmp: Bitmap,
         onRegions: (DetectedRegions) -> Unit = {},
     ): InstantOcrScan? {
+        // Latin text is read by ML Kit first: it needs no model download and answers much sooner.
+        if (MlKitWords.covers(OcrLanguagePreferences.getChecked(context))) {
+            val words = MlKitWords.read(bmp)
+            if (words != null) {
+                val regions = DetectedRegions(bmp.width, bmp.height, words.map { it.bounds })
+                onRegions(regions)
+                return InstantOcrScan(
+                    words = ImageWordSelection(bmp.width, bmp.height, words, words),
+                    regions = regions,
+                    // no detector boxes: a translation of this capture runs its own detection
+                    detection = emptyList(),
+                )
+            }
+        }
         val app = context.applicationContext as? TranslatorApplication ?: return null
         val coordinator = runCatching { app.translationCoordinator }.getOrNull() ?: return null
         // The accessibility service exposes the configured target language when it is
@@ -194,7 +208,7 @@ internal object InstantOcrStore {
         cropHeight: Int,
     ): List<uniffi.translator_core.DetectedTextBox>? {
         val state = stateFor(bitmap) ?: return null
-        if (state.words == null) return null
+        if (state.words == null || state.detection.isEmpty()) return null
         if (offsetX == 0 && offsetY == 0 &&
             cropWidth == bitmap.width && cropHeight == bitmap.height
         ) {
